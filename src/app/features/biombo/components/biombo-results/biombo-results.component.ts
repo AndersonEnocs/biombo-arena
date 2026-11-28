@@ -59,13 +59,13 @@ export interface BiomboResultBoard {
 
     .results-panel {
       padding: 10px;
-      color: #f4f6fa;
-      background: rgba(10, 12, 18, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 14px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+      color: #fffff;
+      background: rgba(255, 255, 255, 0.19);
+border-radius: 16px;
+box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+backdrop-filter: blur(9.2px);
+-webkit-backdrop-filter: blur(9.2px);
+border: 1px solid rgba(255, 255, 255, 0.14);
     }
 
     .results-heading,
@@ -114,9 +114,13 @@ export interface BiomboResultBoard {
     .result-card {
       min-width: 0;
       padding: 9px;
-      background: rgba(255, 255, 255, 0.035);
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.19);
+border-radius: 16px;
+box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+backdrop-filter: blur(9.2px);
+-webkit-backdrop-filter: blur(9.2px);
+border: 1px solid rgba(255, 255, 255, 0.14);
+      
     }
 
     .result-card-heading {

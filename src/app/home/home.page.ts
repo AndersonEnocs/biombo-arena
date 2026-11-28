@@ -178,7 +178,7 @@ export class HomePage {
 
   public biomboAlfa: BiomboConfig = {
     id: 'biombo-alfa',
-    title: 'BIOMBO ALFA',
+    title: 'BIOMBO ALFA 3000',
     ballAmount: 64,
     resultCount: 1,
     ballType: 'color',
