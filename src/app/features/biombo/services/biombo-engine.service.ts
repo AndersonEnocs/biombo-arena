@@ -1624,12 +1624,13 @@ export class BiomboEngineService {
     this.agitationBallStates = [];
     this.scene.updateMatrixWorld(true);
 
-    const total = 10;
+    const total = this.config.ballAmount;
     for (let index = 0; index < total; index++) {
       const ballRadius = 0.92;
-      const ball = this.createNumberedBallMesh(index, this.config, ballRadius);
+      const ballNumber = index % 10;
+      const ball = this.createNumberedBallMesh(ballNumber, this.config, ballRadius);
       ball.name = `agitation-ball-${index}`;
-      ball.userData['ballNumber'] = index;
+      ball.userData['ballNumber'] = ballNumber;
       ball.castShadow = true;
       ball.receiveShadow = true;
       ball.renderOrder = 3;
