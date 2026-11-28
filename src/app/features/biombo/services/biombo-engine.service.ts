@@ -1696,7 +1696,7 @@ export class BiomboEngineService {
     }
 
     if (mechanismGroup) {
-      mechanismGroup.rotation.z += spinSpeed;
+      mechanismGroup.rotation.z -= spinSpeed;
     }
 
     return isRoundActive ? (isShuffling ? spinSpeed : 0.014) : 0;
