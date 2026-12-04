@@ -94,6 +94,7 @@ export class BiomboEngineService {
   private agitationBalls: THREE.Mesh[] = [];
   private agitationBallStates: AgitationBallState[] = [];
   private readonly lotteryTableTemplates = new Map<string, THREE.Object3D>();
+  private readonly machineModelNormalization = new THREE.Matrix4();
   private lastAgitationFrame = 0;
   private readonly shuffleDurationMs = 8000;
   private readonly rotationCenter = new THREE.Vector3(0, 0, 0);
@@ -168,12 +169,15 @@ export class BiomboEngineService {
 
       this.scene = new THREE.Scene();
       this.backgroundTexture = await this.loadBackgroundTexture(this.backgrounds[0].folder);
-      this.scene.background = this.backgroundTexture;
       this.scene.environment = this.backgroundTexture;
+
+      const lotteryModel = await new GLTFLoader().loadAsync('/assets/loteria.glb');
+      this.machineModelNormalization.copy(this.createMachineModelNormalization(lotteryModel.scene));
 
       if (this.enableDetailedBackdrop) {
         try {
-          this.backdropRoot = await this.loadBackdropScene();
+          const backgroundModel = await new GLTFLoader().loadAsync('/assets/render-final.glb');
+          this.backdropRoot = this.loadBackdropScene(backgroundModel.scene);
           this.scene.add(this.backdropRoot);
         } catch (error: unknown) {
           const message = error instanceof Error ? error.message : 'Error al cargar el fondo 3D.';
@@ -181,6 +185,9 @@ export class BiomboEngineService {
           console.error('Error cargando el fondo 3D:', error);
         }
       }
+      this.scene.background = this.backdropRoot
+        ? new THREE.Color(0x05070a)
+        : this.backgroundTexture;
 
       this.machineRoot = new THREE.Group();
       this.machineRoot.name = 'biombo-machine-alpha';
@@ -248,8 +255,6 @@ export class BiomboEngineService {
       const chamberGlowLight = new THREE.PointLight(0x80d8ff, 14, 22);
       chamberGlowLight.position.set(0, 0, 0.5);
       this.scene.add(chamberGlowLight);
-
-      const lotteryModel = await new GLTFLoader().loadAsync('/assets/loteria.glb');
 
       this.buildDrumPivotFromGLTF(lotteryModel.scene);
 
@@ -401,7 +406,7 @@ export class BiomboEngineService {
       if (!template) {
         continue;
       }
-      const part = template.clone(true);
+      const part = this.cloneModelObject(template, this.machineModelNormalization);
       part.name = name;
       part.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) {
@@ -509,10 +514,12 @@ export class BiomboEngineService {
       envMapIntensity: 1.5,
     });
 
-    const paddleTemplate = lotteryScene.getObjectByName('Paddle');
-    const paddleRingTemplate = lotteryScene.getObjectByName('Paddle_Ring') || lotteryScene.getObjectByName('Circle002');
-    const paddleAxleTemplate = lotteryScene.getObjectByName('Paddle_Axle');
-    const paddleEndTemplate = lotteryScene.getObjectByName('Paddle_end');
+    const paddleTemplate = this.findModelObject(lotteryScene, 'Paddle')
+      ?? this.findModelObject(lotteryScene, 'Paddle.003');
+    const paddleRingTemplate = this.findModelObject(lotteryScene, 'Paddle_Ring')
+      ?? this.findModelObject(lotteryScene, 'Circle002');
+    const paddleAxleTemplate = this.findModelObject(lotteryScene, 'Paddle_Axle');
+    const paddleEndTemplate = this.findModelObject(lotteryScene, 'Paddle_end');
 
     const centerOffset = new THREE.Vector3(0.02, 3.03, 0.0);
 
@@ -527,7 +534,7 @@ export class BiomboEngineService {
 
     parts.forEach(({ tmpl, mat, isArm }) => {
       if (!tmpl) return;
-      const clone = tmpl.clone(true);
+      const clone = this.cloneModelObject(tmpl, this.machineModelNormalization);
       clone.position.sub(centerOffset);
       clone.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -622,7 +629,7 @@ export class BiomboEngineService {
       const texture = await this.loadBackgroundTexture(nextBackground.folder);
       const previousTexture = this.backgroundTexture;
       this.backgroundTexture = texture;
-      this.scene.background = texture;
+      this.scene.background = this.backdropRoot ? new THREE.Color(0x05070a) : texture;
       this.scene.environment = texture;
 
       if (this.backdropRoot) {
@@ -671,132 +678,156 @@ export class BiomboEngineService {
     });
   }
 
-  private async loadBackdropScene(): Promise<THREE.Group> {
-    const gltf = await new GLTFLoader().loadAsync('/assets/posible-background.glb');
-    const root = gltf.scene;
-    root.name = 'biombo-backdrop';
+  private loadBackdropScene(modelScene: THREE.Group): THREE.Group {
+    const backdropPartNames = [
+      'Circle',
+      'Circle.001',
+      'Circle.002',
+      'Circle.004',
+      'Circle.005',
+      'Circle.006',
+      'Circle.007',
+      'Circle.008',
+      'Circle.009',
+      'Circle.010',
+      'Circle.011',
+      'Circle.012',
+      'Circle.013',
+      'Circle.014',
+      'Circle.015',
+      'Circle.016',
+      'Circle.017',
+      'Circle.018',
+      'Circle.019',
+      'Circle.021',
+      'Circle.022',
+      'Cube',
+      'Cube.001',
+      'Cube.002',
+      'Cube.003',
+      'Cube.004',
+      'Cube.006',
+      'Cube.007',
+      'Cube.010',
+      'Curve.001',
+      'Curve.002',
+      'Curve.003',
+      'Curve.004',
+      'Curve.027',
+      'light frame',
+      'Plane',
+      'Plane.031',
+      'Plano',
+      'Wall Light.001',
+      'Wall Light.002',
+      'Wall Light.003',
+    ];
+    const backdrop = new THREE.Group();
+    backdrop.name = 'biombo-backdrop';
+    backdrop.rotation.y = -Math.PI / 2;
+    backdrop.scale.set(3.2, 3.2, 3.2);
 
-    root.position.set(0, -25.6, -4.0);
-    root.rotation.set(0, 0, 0);
-    root.scale.set(3.2, 2.35, 3.2);
-
-    const floorMeshes: THREE.Mesh[] = [];
-    const columnCandidates: THREE.Object3D[] = [];
-
-    root.traverse((object) => {
-      if (object.name.toLowerCase() === 'volume') {
-        object.visible = false;
-        return;
+    const missingParts: string[] = [];
+    for (const name of backdropPartNames) {
+      const source = this.findModelObject(modelScene, name);
+      if (!source) {
+        missingParts.push(name);
+        continue;
       }
-      if (!(object instanceof THREE.Mesh)) {
-        return;
-      }
 
-      object.castShadow = false;
-      object.receiveShadow = true;
-
-      const enhanceMaterial = (mat: THREE.Material): THREE.Material => {
-        if (mat instanceof THREE.MeshStandardMaterial) {
-          const clone = mat.clone();
-          clone.envMap = this.backgroundTexture ?? null;
-          clone.envMapIntensity = 0.95;
-          clone.roughness = Math.min(0.45, Math.max(0.18, clone.roughness * 0.85));
-          clone.metalness = Math.min(0.35, clone.metalness);
-          return clone;
-        }
-        return mat;
-      };
-
-      object.material = Array.isArray(object.material)
-        ? object.material.map(enhanceMaterial)
-        : enhanceMaterial(object.material);
-
-      object.geometry.computeBoundingBox();
-      const bbox = object.geometry.boundingBox;
-      if (bbox) {
-        const size = bbox.getSize(new THREE.Vector3());
-        if (size.y < 3.0 && (size.x > 8.0 || size.z > 8.0)) {
-          floorMeshes.push(object);
-        }
-      }
-    });
-
-    const mainFloor = floorMeshes[0];
-    if (mainFloor) {
-      mainFloor.name = 'backdrop-main-floor';
-    }
-
-    root.updateMatrixWorld(true);
-    root.children.forEach((child) => {
-      if (child === mainFloor || child.name.toLowerCase() === 'volume') {
-        return;
-      }
-      const childBox = new THREE.Box3().setFromObject(child);
-      const childSize = childBox.getSize(new THREE.Vector3());
-      const childCenter = childBox.getCenter(new THREE.Vector3());
-
-      if (childSize.y > 3.0) {
-        columnCandidates.push(child);
-        if (childCenter.x < -0.1) {
-          child.position.x -= 4.3;
-        } else if (childCenter.x > 0.1) {
-          child.position.x += 4.3;
-        }
-      }
-    });
-
-    if (columnCandidates.length === 0) {
-      root.traverse((object) => {
-        if (object === mainFloor || object.name.toLowerCase() === 'volume' || !(object instanceof THREE.Mesh)) {
+      const part = this.cloneModelObject(source);
+      part.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) {
           return;
         }
-        const box = new THREE.Box3().setFromObject(object);
-        const size = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
-        if (size.y > 3.0) {
-          if (center.x < -0.1) {
-            object.position.x -= 4.3;
-          } else if (center.x > 0.1) {
-            object.position.x += 4.3;
+
+        object.castShadow = false;
+        object.receiveShadow = true;
+
+        const enhanceMaterial = (mat: THREE.Material): THREE.Material => {
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            const clone = mat.clone();
+            clone.envMap = this.backgroundTexture ?? null;
+            clone.envMapIntensity = 0.55;
+            clone.color.multiplyScalar(0.45);
+            clone.roughness = Math.min(0.45, Math.max(0.18, clone.roughness * 0.85));
+            clone.metalness = Math.min(0.35, clone.metalness);
+            return clone;
           }
-        }
+          return mat;
+        };
+
+        object.material = Array.isArray(object.material)
+          ? object.material.map(enhanceMaterial)
+          : enhanceMaterial(object.material);
       });
+
+      backdrop.add(part);
     }
 
-    if (mainFloor) {
-      mainFloor.scale.set(4.5, 1.0, 4.5);
-      const floorMat = mainFloor.material;
-      const mat = Array.isArray(floorMat) ? floorMat[0] : floorMat;
+    if (missingParts.length > 0) {
+      throw new Error(
+        `No se encontraron elementos del escenario en render-final.glb: ${missingParts.join(', ')}.`,
+      );
+    }
 
-      if (mat && 'map' in mat) {
-        const matWithMap = mat as THREE.MeshStandardMaterial;
-        if (matWithMap.map) {
-          matWithMap.map.wrapS = THREE.RepeatWrapping;
-          matWithMap.map.wrapT = THREE.RepeatWrapping;
-          matWithMap.map.repeat.set(
-            (matWithMap.map.repeat.x || 1) * 4.5,
-            (matWithMap.map.repeat.y || 1) * 4.5,
-          );
-          matWithMap.map.needsUpdate = true;
-        }
+    return backdrop;
+  }
+
+  private createMachineModelNormalization(modelScene: THREE.Group): THREE.Matrix4 {
+    modelScene.updateMatrixWorld(true);
+    const sourceBase = this.findModelObject(modelScene, 'Base');
+    if (!sourceBase) {
+      throw new Error('No se encontró la pieza Base del biombo en el modelo 3D.');
+    }
+
+    let baseMesh: THREE.Mesh | undefined;
+    sourceBase.traverse((object) => {
+      if (!baseMesh && object instanceof THREE.Mesh) {
+        baseMesh = object;
       }
+    });
+    if (!baseMesh) {
+      throw new Error('La pieza Base del biombo no contiene una malla válida.');
     }
 
-    const groundGeo = new THREE.PlaneGeometry(600, 600);
-    groundGeo.rotateX(-Math.PI / 2);
-    const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x1e2024,
-      roughness: 0.32,
-      metalness: 0.15,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 0.85,
-    });
-    const groundMesh = new THREE.Mesh(groundGeo, groundMat);
-    groundMesh.position.y = -0.06;
-    groundMesh.receiveShadow = true;
-    root.add(groundMesh);
+    baseMesh.geometry.computeBoundingBox();
+    const minY = baseMesh.geometry.boundingBox?.min.y;
+    if (minY === undefined || !Number.isFinite(minY)) {
+      throw new Error('No se pudo calcular la posición vertical de la Base del biombo.');
+    }
 
-    return root;
+    const canonicalBase = new THREE.Matrix4().compose(
+      new THREE.Vector3(0, -minY, 0),
+      new THREE.Quaternion(),
+      new THREE.Vector3(1, 1, 1),
+    );
+    return canonicalBase.multiply(sourceBase.matrixWorld.clone().invert());
+  }
+
+  private findModelObject(root: THREE.Object3D, name: string): THREE.Object3D | undefined {
+    const normalizedName = name.replace(/[^a-z0-9]/gi, '').toLowerCase();
+    let match: THREE.Object3D | undefined;
+    root.traverse((object) => {
+      if (!match && object.name.replace(/[^a-z0-9]/gi, '').toLowerCase() === normalizedName) {
+        match = object;
+      }
+    });
+    return match;
+  }
+
+  private cloneModelObject(
+    source: THREE.Object3D,
+    normalization = new THREE.Matrix4(),
+  ): THREE.Object3D {
+    source.updateWorldMatrix(true, false);
+    const clone = source.clone(true);
+    normalization.clone().multiply(source.matrixWorld).decompose(
+      clone.position,
+      clone.quaternion,
+      clone.scale,
+    );
+    return clone;
   }
 
   public setSecondaryConfig(config: BiomboConfig | null): void {
@@ -1546,7 +1577,7 @@ export class BiomboEngineService {
     let glassBodyClone: THREE.Object3D | undefined;
     const glassBodyTemplate = chamberObjects.get('Chamber_Glass_Body');
     if (glassBodyTemplate) {
-      glassBodyClone = glassBodyTemplate.clone(true);
+      glassBodyClone = this.cloneModelObject(glassBodyTemplate, this.machineModelNormalization);
       glassBodyClone.position.sub(centerOffset);
       glassBodyClone.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -1562,7 +1593,7 @@ export class BiomboEngineService {
     let glassFrontClone: THREE.Object3D | undefined;
     const glassFrontTemplate = chamberObjects.get('Chamber_Glass_Front');
     if (glassFrontTemplate) {
-      glassFrontClone = glassFrontTemplate.clone(true);
+      glassFrontClone = this.cloneModelObject(glassFrontTemplate, this.machineModelNormalization);
       glassFrontClone.position.sub(centerOffset);
       glassFrontClone.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
