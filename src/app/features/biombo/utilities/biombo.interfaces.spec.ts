@@ -4,7 +4,7 @@ import { generateBiomboResults } from './biombo.interfaces';
 describe('generateBiomboResults', () => {
     it('genera exactamente 3 bolas únicas dentro del rango configurado', () => {
         const result = generateBiomboResults({
-            ballAmount: 64,
+            ballAmount: 30,
             resultCount: 3,
             ballType: 'color',
             id: 'demo',
@@ -15,7 +15,7 @@ describe('generateBiomboResults', () => {
         expect(new Set(result).size).toBe(3);
         result.forEach((value) => {
             expect(value).toBeGreaterThanOrEqual(1);
-            expect(value).toBeLessThanOrEqual(64);
+            expect(value).toBeLessThanOrEqual(30);
         });
     });
 

@@ -67,6 +67,11 @@ export class BiomboEngineService {
   private renderer!: THREE.WebGLRenderer;
   private backgroundTexture?: THREE.CubeTexture;
   private backdropRoot?: THREE.Group;
+  private readonly backdropLogoSlots: Array<Array<{
+    object: THREE.Object3D;
+    position: THREE.Vector3;
+    scale: THREE.Vector3;
+  }>> = [];
   private stagePodium?: THREE.Group;
   private readonly enableDetailedBackdrop = true;
   private readonly backgrounds = [
@@ -722,10 +727,13 @@ export class BiomboEngineService {
       'Wall Light.002',
       'Wall Light.003',
     ];
+    const backdropLogoNames = new Set(['Curve.001', 'Curve.002', 'Curve.003', 'Curve.004', 'Curve.027']);
     const backdrop = new THREE.Group();
     backdrop.name = 'biombo-backdrop';
     backdrop.rotation.y = -Math.PI / 2;
     backdrop.scale.set(3.2, 3.2, 3.2);
+    this.backdropLogoSlots.length = 0;
+    const backdropLogoParts = new Map<string, THREE.Object3D>();
 
     const missingParts: string[] = [];
     for (const name of backdropPartNames) {
@@ -736,6 +744,10 @@ export class BiomboEngineService {
       }
 
       const part = this.cloneModelObject(source);
+      if (backdropLogoNames.has(name)) {
+        part.visible = false;
+        backdropLogoParts.set(name, part);
+      }
       part.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) {
           return;
@@ -769,6 +781,29 @@ export class BiomboEngineService {
       throw new Error(
         `No se encontraron elementos del escenario en render-final.glb: ${missingParts.join(', ')}.`,
       );
+    }
+
+    const logoPrototype = ['Curve.003', 'Curve.004'].map((name) => {
+      const part = backdropLogoParts.get(name);
+      if (!part) {
+        throw new Error(`No se pudo cargar la pieza ${name} del logo REX Ludus.`);
+      }
+      return part;
+    });
+
+    for (let slotIndex = 0; slotIndex < 4; slotIndex++) {
+      const slot = logoPrototype.map((prototype) => {
+        const object = slotIndex === 0 ? prototype : prototype.clone(true);
+        if (slotIndex > 0) {
+          backdrop.add(object);
+        }
+        return {
+          object,
+          position: prototype.position.clone(),
+          scale: prototype.scale.clone(),
+        };
+      });
+      this.backdropLogoSlots.push(slot);
     }
 
     return backdrop;
@@ -1153,6 +1188,65 @@ export class BiomboEngineService {
     root.updateWorldMatrix(true, true);
   }
 
+  private updateBackdropLogos(): void {
+    if (!this.backdropRoot) {
+      return;
+    }
+
+    this.backdropLogoSlots.forEach((slot) => {
+      slot.forEach(({ object, position, scale }) => {
+        object.position.copy(position);
+        object.scale.copy(scale);
+        object.visible = false;
+      });
+    });
+
+    const roots = [
+      this.machineRoot,
+      this.secondaryRig?.root,
+      this.tertiaryRig?.root,
+      this.quaternaryRig?.root,
+    ].filter((root): root is THREE.Group => !!root);
+
+    for (const [index, root] of roots.entries()) {
+      const slot = this.backdropLogoSlots[index];
+      const table = root.getObjectByName('biombo-table-asset');
+      const tableBase = table?.getObjectByName('Base');
+      if (!slot || !tableBase) {
+        throw new Error('No se pudo encontrar la base de la mesa para colocar el logo REX Ludus.');
+      }
+
+      const tableBounds = new THREE.Box3().setFromObject(tableBase);
+      const tableSize = tableBounds.getSize(new THREE.Vector3());
+      const tableCenter = tableBounds.getCenter(new THREE.Vector3());
+      slot.forEach(({ object }) => {
+        object.visible = true;
+      });
+
+      this.backdropRoot.updateWorldMatrix(true, true);
+      const logoBounds = new THREE.Box3();
+      slot.forEach(({ object }) => logoBounds.expandByObject(object));
+      const logoWidth = logoBounds.getSize(new THREE.Vector3()).x;
+      if (logoWidth <= 0 || tableSize.x <= 0) {
+        throw new Error('No se pudo calcular el tamaño para ajustar el logo REX Ludus a la mesa.');
+      }
+
+      const logoScale = (tableSize.x * 0.28) / logoWidth;
+      slot.forEach(({ object }) => object.scale.multiplyScalar(logoScale));
+      this.backdropRoot.updateWorldMatrix(true, true);
+
+      const scaledLogoBounds = new THREE.Box3();
+      slot.forEach(({ object }) => scaledLogoBounds.expandByObject(object));
+      const logoCenter = scaledLogoBounds.getCenter(new THREE.Vector3());
+      const targetLogoCenter = new THREE.Vector3(tableCenter.x, tableCenter.y, tableBounds.max.z + 0.04);
+      const offset = this.backdropRoot.worldToLocal(targetLogoCenter)
+        .sub(this.backdropRoot.worldToLocal(logoCenter));
+      slot.forEach(({ object }) => object.position.add(offset));
+    }
+
+    this.backdropRoot.updateWorldMatrix(true, true);
+  }
+
   private setLotteryTableColor(root: THREE.Object3D, color: number): void {
     const table = root.getObjectByName('biombo-table-asset');
     if (!table) {
@@ -1257,10 +1351,11 @@ export class BiomboEngineService {
       const lowestY = (portrait ? -12.0 : 0.0) + biomboElevation;
       targetFloorY = lowestY - floorClearance * scale;
     } else {
-      this.machineRoot.scale.setScalar(1);
+      const scale = portrait ? 1 : 0.75;
+      this.machineRoot.scale.setScalar(scale);
       this.machineRoot.position.set(0, biomboElevation, 0);
-      this.baseCameraPosition.set(0, 0, 80);
-      targetFloorY = biomboElevation - floorClearance;
+      this.baseCameraPosition.set(0, 0, portrait ? 80 : 60);
+      targetFloorY = biomboElevation - floorClearance * scale;
     }
 
     this.baseCameraTarget.set(0, 0, 0);
@@ -1278,6 +1373,7 @@ export class BiomboEngineService {
     ].filter((r): r is THREE.Group => !!r);
 
     for (const root of activeRoots) {
+      root.position.y += 2 / root.scale.y;
       this.alignLotteryTableToBiombo(root);
       root.updateMatrixWorld(true);
     }
@@ -1313,6 +1409,7 @@ export class BiomboEngineService {
     if (this.backdropRoot) {
       this.backdropRoot.position.y = targetFloorY;
       this.backdropRoot.updateWorldMatrix(true, true);
+      this.updateBackdropLogos();
     }
 
     if (this.quaternaryRig && this.tertiaryRig && this.secondaryRig) {

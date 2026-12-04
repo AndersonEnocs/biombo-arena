@@ -175,7 +175,7 @@ export class HomePage {
   public biomboAlfa: BiomboConfig = {
     id: 'biombo-alfa',
     title: 'BIOMBO ALFA 3000',
-    ballAmount: 64,
+    ballAmount: 30,
     resultCount: 1,
     ballType: 'color',
   };
@@ -183,7 +183,7 @@ export class HomePage {
   public biomboBeta: BiomboConfig = {
     id: 'biombo-beta',
     title: 'BIOMBO BETA',
-    ballAmount: 64,
+    ballAmount: 30,
     resultCount: 1,
     ballType: 'yellow',
   };
@@ -191,7 +191,7 @@ export class HomePage {
   public biomboGamma: BiomboConfig = {
     id: 'biombo-gamma',
     title: 'BIOMBO GAMMA',
-    ballAmount: 64,
+    ballAmount: 30,
     resultCount: 1,
     ballType: 'color',
   };
