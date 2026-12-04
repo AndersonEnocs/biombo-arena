@@ -44,9 +44,6 @@ import { BiomboCardComponent } from '../features/biombo/components/biombo-card/b
             <ion-segment-button value="triple">
               <ion-label>3 BIOMBOS (TRIFÁSICA)</ion-label>
             </ion-segment-button>
-            <ion-segment-button value="quadruple">
-              <ion-label>4 BIOMBOS (CUÁDRUPLE)</ion-label>
-            </ion-segment-button>
           </ion-segment>
         </div>
       </ion-toolbar>
@@ -58,8 +55,7 @@ import { BiomboCardComponent } from '../features/biombo/components/biombo-card/b
           <app-biombo-card
             [config]="biomboAlfa"
             [secondaryConfig]="mode() !== 'single' ? biomboBeta : null"
-            [tertiaryConfig]="mode() === 'triple' || mode() === 'quadruple' ? biomboGamma : null"
-            [quaternaryConfig]="mode() === 'quadruple' ? biomboDelta : null">
+            [tertiaryConfig]="mode() === 'triple' ? biomboGamma : null">
           </app-biombo-card>
         </div>
       </div>
@@ -174,7 +170,7 @@ import { BiomboCardComponent } from '../features/biombo/components/biombo-card/b
   `],
 })
 export class HomePage {
-  public mode = signal<'single' | 'dual' | 'triple' | 'quadruple'>('single');
+  public mode = signal<'single' | 'dual' | 'triple'>('single');
 
   public biomboAlfa: BiomboConfig = {
     id: 'biombo-alfa',
@@ -200,11 +196,4 @@ export class HomePage {
     ballType: 'color',
   };
 
-  public biomboDelta: BiomboConfig = {
-    id: 'biombo-delta',
-    title: 'BIOMBO DELTA',
-    ballAmount: 64,
-    resultCount: 1,
-    ballType: 'yellow',
-  };
 }
