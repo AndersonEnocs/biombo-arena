@@ -101,6 +101,7 @@ export class BiomboEngineService {
   private readonly lotteryTableTemplates = new Map<string, THREE.Object3D>();
   private readonly machineModelNormalization = new THREE.Matrix4();
   private lastAgitationFrame = 0;
+  private hasPlayedGame = false;
   private readonly shuffleDurationMs = 8000;
   private readonly rotationCenter = new THREE.Vector3(0, 0, 0);
   private chamberMetrics = {
@@ -162,6 +163,7 @@ export class BiomboEngineService {
     this.currentBackgroundIndex = 0;
     this.isChangingBackground.set(false);
     this.mainRotationAngle = 0;
+    this.hasPlayedGame = false;
     this.activeExtractingRoot = null;
     this.cameraSequence = 'overview';
     this.clearBallEffects();
@@ -2258,11 +2260,13 @@ export class BiomboEngineService {
       return;
     }
 
+    const shouldDropBalls = !this.hasPlayedGame;
     this.clearTimers();
     this.clearSecondaryTimers();
     this.clearTertiaryTimers();
     this.clearQuaternaryTimers();
-    this.clearBallEffects();
+    this.clearBallEffects(undefined, shouldDropBalls);
+    this.hasPlayedGame = true;
     this.extractedBalls.set([]);
     this.secondaryExtractedBalls.set([]);
     this.tertiaryExtractedBalls.set([]);
@@ -2352,6 +2356,7 @@ export class BiomboEngineService {
         currentStep.root,
         currentStep.agitationBalls,
         currentStep.timers,
+        shouldDropBalls,
         () => {
           const pauseTimer = window.setTimeout(() => {
             this.activeExtractingRoot = null;
@@ -2374,12 +2379,15 @@ export class BiomboEngineService {
     machineRoot: THREE.Group,
     agitationBalls: THREE.Mesh[],
     timers: number[],
+    shouldDropBalls: boolean,
     onFinished?: () => void,
   ): void {
     const drawSequence = generateBiomboResults(config);
 
     const rigStates = this.getRigBallStates(machineRoot);
-    this.triggerBallDrop(rigStates);
+    if (shouldDropBalls) {
+      this.triggerBallDrop(rigStates);
+    }
 
     const shuffleTimer = window.setTimeout(() => {
       setState('PICKING');
@@ -2681,7 +2689,7 @@ export class BiomboEngineService {
     }
   }
 
-  private clearBallEffects(machineRoot?: THREE.Group): void {
+  private clearBallEffects(machineRoot?: THREE.Group, stageBalls = true): void {
     const remainingEffects: BallExitAnimation[] = [];
     for (const animation of this.ballEffects) {
       if (machineRoot && animation.mesh.parent !== machineRoot) {
@@ -2698,30 +2706,32 @@ export class BiomboEngineService {
     }
     this.ballEffects = remainingEffects;
 
-    this.stageBallsInChutes(this.machineRoot, this.agitationBalls, this.agitationBallStates, this.ballGroup);
-    if (this.secondaryRig) {
-      this.stageBallsInChutes(
-        this.secondaryRig.root,
-        this.secondaryRig.agitationBalls,
-        this.secondaryRig.agitationBallStates,
-        this.secondaryRig.ballGroup,
-      );
-    }
-    if (this.tertiaryRig) {
-      this.stageBallsInChutes(
-        this.tertiaryRig.root,
-        this.tertiaryRig.agitationBalls,
-        this.tertiaryRig.agitationBallStates,
-        this.tertiaryRig.ballGroup,
-      );
-    }
-    if (this.quaternaryRig) {
-      this.stageBallsInChutes(
-        this.quaternaryRig.root,
-        this.quaternaryRig.agitationBalls,
-        this.quaternaryRig.agitationBallStates,
-        this.quaternaryRig.ballGroup,
-      );
+    if (stageBalls) {
+      this.stageBallsInChutes(this.machineRoot, this.agitationBalls, this.agitationBallStates, this.ballGroup);
+      if (this.secondaryRig) {
+        this.stageBallsInChutes(
+          this.secondaryRig.root,
+          this.secondaryRig.agitationBalls,
+          this.secondaryRig.agitationBallStates,
+          this.secondaryRig.ballGroup,
+        );
+      }
+      if (this.tertiaryRig) {
+        this.stageBallsInChutes(
+          this.tertiaryRig.root,
+          this.tertiaryRig.agitationBalls,
+          this.tertiaryRig.agitationBallStates,
+          this.tertiaryRig.ballGroup,
+        );
+      }
+      if (this.quaternaryRig) {
+        this.stageBallsInChutes(
+          this.quaternaryRig.root,
+          this.quaternaryRig.agitationBalls,
+          this.quaternaryRig.agitationBallStates,
+          this.quaternaryRig.ballGroup,
+        );
+      }
     }
   }
 

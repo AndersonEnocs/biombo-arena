@@ -2,21 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { generateBiomboResults } from './biombo.interfaces';
 
 describe('generateBiomboResults', () => {
-    it('genera exactamente 3 bolas únicas dentro del rango configurado', () => {
+    it('genera 3 grupos de bolas numeradas del 0 al 9', () => {
         const result = generateBiomboResults({
             ballAmount: 30,
-            resultCount: 3,
+            resultCount: 30,
             ballType: 'color',
             id: 'demo',
             title: 'demo',
         });
 
-        expect(result).toHaveLength(3);
-        expect(new Set(result).size).toBe(3);
-        result.forEach((value) => {
-            expect(value).toBeGreaterThanOrEqual(1);
-            expect(value).toBeLessThanOrEqual(30);
-        });
+        expect(result).toEqual(Array.from({ length: 10 }, (_, value) => [value, value, value]).flat());
     });
 
     it('usa resultados personalizados si los recibe', () => {
@@ -26,9 +21,9 @@ describe('generateBiomboResults', () => {
             ballType: 'yellow',
             id: 'demo',
             title: 'demo',
-            customResult: [12, 5, 29],
+            customResult: [0, 5, 0],
         });
 
-        expect(result).toEqual([5, 12, 29]);
+        expect(result).toEqual([0, 0, 5]);
     });
 });

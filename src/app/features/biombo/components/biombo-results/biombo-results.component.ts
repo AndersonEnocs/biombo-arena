@@ -45,8 +45,8 @@ export interface BiomboResultBoard {
   styles: [`
     :host {
       position: absolute;
-      left: 20px;
-      bottom: 20px;
+      right: 20px;
+      bottom: 96px;
       z-index: 20;
       display: block;
       width: min(220px, calc(100% - 40px));
@@ -61,11 +61,11 @@ export interface BiomboResultBoard {
       padding: 10px;
       color: #fffff;
       background: rgba(255, 255, 255, 0.29);
-border-radius: 16px;
-box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
-backdrop-filter: blur(7.4px);
--webkit-backdrop-filter: blur(7.4px);
-border: 1px solid rgba(255, 255, 255, 0.29);
+      border-radius: 16px;
+      box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+      backdrop-filter: blur(7.4px);
+      -webkit-backdrop-filter: blur(7.4px);
+      border: 1px solid rgba(255, 255, 255, 0.29);
     }
 
     .results-heading,
@@ -115,12 +115,11 @@ border: 1px solid rgba(255, 255, 255, 0.29);
       min-width: 0;
       padding: 9px;
       background: rgba(255, 255, 255, 0.29);
-border-radius: 16px;
-box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
-backdrop-filter: blur(7.4px);
--webkit-backdrop-filter: blur(7.4px);
-border: 1px solid rgba(255, 255, 255, 0.29);
-      
+      border-radius: 16px;
+      box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+      backdrop-filter: blur(7.4px);
+      -webkit-backdrop-filter: blur(7.4px);
+      border: 1px solid rgba(255, 255, 255, 0.29);
     }
 
     .result-card-heading {
@@ -183,8 +182,9 @@ border: 1px solid rgba(255, 255, 255, 0.29);
     @media (max-width: 520px) {
       :host,
       :host(.multi-board) {
-        bottom: 84px;
-        left: 12px;
+        right: 12px;
+        bottom: 96px;
+        left: auto;
         width: min(220px, calc(100% - 24px));
       }
 
