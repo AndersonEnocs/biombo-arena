@@ -1827,6 +1827,7 @@ export class BiomboEngineService {
     drumGroup: THREE.Group | undefined,
     mechanismGroup: THREE.Group | undefined,
     stateRef: { mainRotationAngle: number; mechanismBias: number },
+    deltaSeconds: number,
   ): number {
     const isRoundActive = state === 'SHUFFLING' || state === 'PICKING';
     const isShuffling = state === 'SHUFFLING';
@@ -1835,18 +1836,20 @@ export class BiomboEngineService {
       drumGroup.rotation.set(0, 0, 0);
     }
 
-    let spinSpeed = 0;
+    let baseSpinSpeed = 0;
     if (isShuffling) {
-      spinSpeed = 0.055 / 3;
+      baseSpinSpeed = 0.045;
     } else if (isRoundActive) {
-      spinSpeed = 0.045 / 3;
+      baseSpinSpeed = 0.025;
     }
+
+    const frameStep = baseSpinSpeed * deltaSeconds * 60;
 
     if (mechanismGroup) {
-      mechanismGroup.rotation.z -= spinSpeed;
+      mechanismGroup.rotation.z -= frameStep;
     }
 
-    return isRoundActive ? (isShuffling ? spinSpeed : 0.014) : 0;
+    return frameStep;
   }
 
   private stepRigBallPhysics(
@@ -1923,8 +1926,8 @@ export class BiomboEngineService {
           const dRadial = bx * cosT + by * sinT;
 
           if (dRadial > 0.6 && dRadial <= paddleRadius + ballState.radius * 0.35) {
-            const nx = -sinT;
-            const ny = cosT;
+            const nx = sinT;
+            const ny = -cosT;
             const dPerp = bx * nx + by * ny;
 
             const isScoopZone = dRadial > paddleRadius * 0.72;
@@ -1961,7 +1964,7 @@ export class BiomboEngineService {
 
                 ball.rotation.x += (Math.random() - 0.5) * 3.0;
                 ball.rotation.y += (Math.random() - 0.5) * 3.0;
-                ball.rotation.z += spinSpeed * 5.0;
+                ball.rotation.z -= spinSpeed * 5.0;
               }
             }
           }
@@ -2086,6 +2089,7 @@ export class BiomboEngineService {
       this.drumGroup,
       this.mechanismGroup,
       this,
+      deltaSeconds,
     );
     this.stepRigBallPhysics(
       this.state(),
@@ -2102,6 +2106,7 @@ export class BiomboEngineService {
         this.secondaryRig.drumGroup,
         this.secondaryRig.mechanismGroup,
         this.secondaryRig,
+        deltaSeconds,
       );
       this.stepRigBallPhysics(
         this.secondaryState(),
@@ -2119,6 +2124,7 @@ export class BiomboEngineService {
         this.tertiaryRig.drumGroup,
         this.tertiaryRig.mechanismGroup,
         this.tertiaryRig,
+        deltaSeconds,
       );
       this.stepRigBallPhysics(
         this.tertiaryState(),
@@ -2136,6 +2142,7 @@ export class BiomboEngineService {
         this.quaternaryRig.drumGroup,
         this.quaternaryRig.mechanismGroup,
         this.quaternaryRig,
+        deltaSeconds,
       );
       this.stepRigBallPhysics(
         this.quaternaryState(),
