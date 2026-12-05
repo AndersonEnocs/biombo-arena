@@ -120,6 +120,9 @@ export class BiomboEngineService {
   private currentCameraTarget = new THREE.Vector3(0, 0, 0);
   private activeExtractingRoot: THREE.Group | null = null;
   private cameraSequence: 'overview' | 'shuffle' | 'draw' = 'overview';
+  private cameraViewOffsetX: number | null = null;
+  private cameraViewOffsetWidth = 0;
+  private cameraViewOffsetHeight = 0;
 
   private readonly agitationPalette = [
     0x00d2ff,
@@ -166,6 +169,9 @@ export class BiomboEngineService {
     this.hasPlayedGame = false;
     this.activeExtractingRoot = null;
     this.cameraSequence = 'overview';
+    this.cameraViewOffsetX = null;
+    this.cameraViewOffsetWidth = 0;
+    this.cameraViewOffsetHeight = 0;
     this.clearBallEffects();
 
     try {
@@ -493,6 +499,9 @@ export class BiomboEngineService {
     const agitatorAssembly = new THREE.Group();
     agitatorAssembly.name = 'agitator-assembly';
 
+    const fixedAxleAssembly = new THREE.Group();
+    fixedAxleAssembly.name = 'fixed-paddle-axle-assembly';
+
     const scale = 0.92 / 0.079;
 
     const neonRingMaterial = new THREE.MeshStandardMaterial({
@@ -553,12 +562,20 @@ export class BiomboEngineService {
       if (isArm) {
         paddleArmClone = clone;
       }
-      agitatorAssembly.add(clone);
+      if (tmpl === paddleAxleTemplate) {
+        fixedAxleAssembly.add(clone);
+      } else {
+        agitatorAssembly.add(clone);
+      }
     });
 
     agitatorAssembly.scale.setScalar(scale);
     agitatorAssembly.rotation.y = Math.PI / 2;
     mechanism.add(agitatorAssembly);
+
+    fixedAxleAssembly.scale.setScalar(scale);
+    fixedAxleAssembly.rotation.y = Math.PI / 2;
+    this.drumGroup.add(fixedAxleAssembly);
 
     this.drumGroup.add(mechanism);
     this.mechanismGroup = mechanism;
@@ -1820,7 +1837,7 @@ export class BiomboEngineService {
 
     let spinSpeed = 0;
     if (isShuffling) {
-      spinSpeed = 0.055 / 3; // velocidad aceptable de giro por los momentos debe ser baja para que las paletas no acumulen todas las esferas durante el tiro 
+      spinSpeed = 0.055 / 3;
     } else if (isRoundActive) {
       spinSpeed = 0.045 / 3;
     }
@@ -1851,7 +1868,6 @@ export class BiomboEngineService {
     const paddleRadius = this.chamberMetrics.paddleRadius;
     const paddleCenterZ = this.chamberMetrics.paddleCenterZ;
     const paddleBaseAngle = this.chamberMetrics.paddleBaseAngle;
-
     const paddleAngle = mechanismGroup ? mechanismGroup.rotation.z : 0;
     const omega = spinSpeed / Math.max(deltaSeconds, 0.001);
 
@@ -2191,30 +2207,22 @@ export class BiomboEngineService {
       const posX = root.position.x;
       const posY = root.position.y;
       const posZ = root.position.z;
-
-      if (this.cameraSequence === 'draw') {
-        targetCamPos = new THREE.Vector3(
-          posX - 4.5 * scale,
-          posY - 4.5 * scale,
-          posZ + 32 * scale,
-        );
-        targetCamLook = new THREE.Vector3(
-          posX - 4.5 * scale,
-          posY - 8.5 * scale,
-          posZ + 2.5 * scale,
-        );
+      const isDualBiombo = !!this.secondaryRig && !this.tertiaryRig && !this.quaternaryRig;
+      const pivotAnchor = root.getObjectByName('sphere-rotation-pivot');
+      const focusPosition = pivotAnchor
+        ? pivotAnchor.getWorldPosition(new THREE.Vector3())
+        : new THREE.Vector3(posX, posY, posZ);
+      const sightDir = this.baseCameraPosition.clone().sub(focusPosition);
+      if (sightDir.lengthSq() < 0.0001) {
+        sightDir.set(0, 0, 1);
       } else {
-        targetCamPos = new THREE.Vector3(
-          posX + 3 * scale,
-          posY + 2 * scale,
-          posZ + 52 * scale,
-        );
-        targetCamLook = new THREE.Vector3(
-          posX,
-          posY - 1 * scale,
-          posZ,
-        );
+        sightDir.normalize();
       }
+      const focusDistance = (this.cameraSequence === 'draw' ? 32 : 52) * scale;
+      targetCamPos = focusPosition.clone().addScaledVector(sightDir, focusDistance);
+      targetCamLook = (this.cameraSequence === 'draw' && !isDualBiombo)
+        ? new THREE.Vector3(posX, posY, posZ + 2.5 * scale)
+        : focusPosition;
     } else {
       targetCamPos = this.baseCameraPosition;
       targetCamLook = this.baseCameraTarget;
@@ -2224,10 +2232,31 @@ export class BiomboEngineService {
     this.camera.position.lerp(targetCamPos, camSmooth);
     this.currentCameraTarget.lerp(targetCamLook, camSmooth);
     this.camera.lookAt(this.currentCameraTarget);
+    this.updateFocusedCameraViewOffset();
 
     if (this.renderer && this.scene && this.camera) {
       this.renderer.render(this.scene, this.camera);
     }
+  }
+
+  private updateFocusedCameraViewOffset(): void {
+    const width = this.renderer.domElement.clientWidth;
+    const height = this.renderer.domElement.clientHeight;
+    const offsetX = 0;
+
+    if (
+      this.cameraViewOffsetX === offsetX
+      && this.cameraViewOffsetWidth === width
+      && this.cameraViewOffsetHeight === height
+    ) {
+      return;
+    }
+
+    this.cameraViewOffsetX = offsetX;
+    this.cameraViewOffsetWidth = width;
+    this.cameraViewOffsetHeight = height;
+
+    this.camera.clearViewOffset();
   }
 
   public canStartRound(): boolean {
