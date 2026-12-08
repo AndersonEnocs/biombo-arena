@@ -8,6 +8,7 @@ export interface BiomboConfig {
   ballAmount: number;
   resultCount: number;
   ballType: BallColorType;
+  displayKind?: 'number' | 'multiplier';
   customResult?: number[];
 }
 

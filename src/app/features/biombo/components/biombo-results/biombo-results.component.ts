@@ -7,6 +7,7 @@ export interface BiomboResultBoard {
   state: BiomboState;
   extracted: number[];
   resultCount: number;
+  displayKind?: 'number' | 'multiplier';
 }
 
 @Component({
@@ -32,7 +33,7 @@ export interface BiomboResultBoard {
 
             <div class="result-balls" [attr.aria-label]="board.extracted.length + ' de ' + board.resultCount + ' resultados'">
               @for (number of board.extracted; track $index) {
-                <span class="result-ball">{{ number }}</span>
+                <span class="result-ball">{{ board.displayKind === 'multiplier' ? formatMultiplier(number) : number }}</span>
               } @empty {
                 <span class="empty-results">En espera del sorteo</span>
               }
@@ -169,7 +170,7 @@ export interface BiomboResultBoard {
       border: 1px solid rgba(255, 255, 255, 0.55);
       border-radius: 50%;
       box-shadow: 0 2px 8px rgba(255, 210, 0, 0.22), inset 0 1px 2px rgba(255, 255, 255, 0.65);
-      font-size: 0.75rem;
+      font-size: 0.62rem;
       font-weight: 900;
       font-variant-numeric: tabular-nums;
     }
@@ -217,6 +218,11 @@ export interface BiomboResultBoard {
 })
 export class BiomboResultsComponent {
   @Input({ required: true }) boards: BiomboResultBoard[] = [];
+
+  public formatMultiplier(value: number): string {
+    const multipliers = [2, 3, 4, 5, 10, 15, 20, 25, 50, 100];
+    return `x${multipliers[value % multipliers.length] ?? 2}`;
+  }
 
   public stateLabel(state: BiomboState): string {
     switch (state) {

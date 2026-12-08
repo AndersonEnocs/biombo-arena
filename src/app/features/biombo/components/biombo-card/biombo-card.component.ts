@@ -401,6 +401,7 @@ export class BiomboCardComponent {
         state: this.engine.secondaryState(),
         extracted: this.engine.secondaryExtractedBalls(),
         resultCount: this.secondaryConfig.resultCount,
+        displayKind: this.secondaryConfig.displayKind,
       });
     }
 

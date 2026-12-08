@@ -802,6 +802,8 @@ export class BiomboEngineService {
       );
     }
 
+    backdrop.add(this.createBackdropWall());
+
     const logoPrototype = ['Curve.003', 'Curve.004'].map((name) => {
       const part = backdropLogoParts.get(name);
       if (!part) {
@@ -826,6 +828,65 @@ export class BiomboEngineService {
     }
 
     return backdrop;
+  }
+
+  private createBackdropWall(): THREE.Group {
+    const wall = new THREE.Group();
+    wall.name = 'biombo-backdrop-wall';
+
+    const radius = 20.6;
+    const height = 12.1;
+    const startAngle = Math.PI;
+    const wallMaterial = new THREE.MeshStandardMaterial({
+      color: 0x424749,
+      emissive: 0x050607,
+      emissiveIntensity: 0.12,
+      roughness: 0.92,
+      metalness: 0.02,
+      side: THREE.BackSide,
+    });
+    const wallMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius, radius, height, 96, 1, true, startAngle, Math.PI),
+      wallMaterial,
+    );
+    wallMesh.name = 'biombo-backdrop-wall-surface';
+    wallMesh.position.y = height / 2;
+    wallMesh.receiveShadow = true;
+    wall.add(wallMesh);
+
+    const seamMaterial = new THREE.MeshStandardMaterial({
+      color: 0x6c7072,
+      roughness: 0.94,
+      metalness: 0.01,
+    });
+    for (let index = 1; index < 12; index++) {
+      const angle = startAngle + (Math.PI * index) / 12;
+      const seam = new THREE.Mesh(
+        new THREE.BoxGeometry(0.024, height - 0.2, 0.02),
+        seamMaterial,
+      );
+      seam.name = `biombo-backdrop-wall-seam-${index}`;
+      seam.position.set(
+        (radius - 0.025) * Math.sin(angle),
+        height / 2,
+        (radius - 0.025) * Math.cos(angle),
+      );
+      seam.rotation.y = angle;
+      wall.add(seam);
+    }
+
+    const wallLighting = [
+      { color: 0x91d995, position: [-13, 6.5, 9] },
+      { color: 0x8fbde6, position: [-17, 7, 0] },
+      { color: 0xd48ebf, position: [-13, 6.5, -9] },
+    ] as const;
+    for (const { color, position } of wallLighting) {
+      const light = new THREE.PointLight(color, 34, 30);
+      light.position.set(position[0], position[1], position[2]);
+      wall.add(light);
+    }
+
+    return wall;
   }
 
   private createMachineModelNormalization(modelScene: THREE.Group): THREE.Matrix4 {
@@ -1351,7 +1412,7 @@ export class BiomboEngineService {
       const lowestY = (portrait ? -separation : 0) + biomboElevation;
       targetFloorY = lowestY - floorClearance * scale;
     } else if (this.secondaryRig) {
-      const scale = portrait ? 0.42 : 0.58;
+      const scale = portrait ? 0.38 : 0.52;
 
       const biombo1_X = portrait ? 0 : -13.5;
       const biombo1_Y = (portrait ? 12.0 : 0.0) + biomboElevation;
@@ -1370,7 +1431,7 @@ export class BiomboEngineService {
       const lowestY = (portrait ? -12.0 : 0.0) + biomboElevation;
       targetFloorY = lowestY - floorClearance * scale;
     } else {
-      const scale = portrait ? 1 : 0.75;
+      const scale = portrait ? 0.9 : 0.68;
       this.machineRoot.scale.setScalar(scale);
       this.machineRoot.position.set(0, biomboElevation, 0);
       this.baseCameraPosition.set(0, 0, portrait ? 80 : 60);
@@ -2602,6 +2663,11 @@ export class BiomboEngineService {
     });
   }
 
+  private getMultiplierValue(value: number): number {
+    const multipliers = [2, 3, 4, 5, 10, 15, 20, 25, 50, 100];
+    return multipliers[value % multipliers.length] ?? 2;
+  }
+
   private createBallNumberTexture(value: number, config: BiomboConfig): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
@@ -2628,10 +2694,12 @@ export class BiomboEngineService {
     ctx.fill();
 
     ctx.fillStyle = '#0a0c10';
-    ctx.font = 'bold 360px "Helvetica Neue", Arial, sans-serif';
+    const isMultiplier = config.displayKind === 'multiplier';
+    const label = isMultiplier ? `x${this.getMultiplierValue(value)}` : String(value);
+    ctx.font = label.length > 4 ? 'bold 220px "Helvetica Neue", Arial, sans-serif' : 'bold 360px "Helvetica Neue", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(value), 512, 535);
+    ctx.fillText(label, 512, 535);
 
     if (value === 6 || value === 9 || value === 66 || value === 99 || value === 69 || value === 96) {
       ctx.fillRect(390, 735, 244, 32);

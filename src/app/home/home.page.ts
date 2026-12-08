@@ -186,6 +186,7 @@ export class HomePage {
     ballAmount: 30,
     resultCount: 1,
     ballType: 'yellow',
+    displayKind: 'multiplier',
   };
 
   public biomboGamma: BiomboConfig = {
