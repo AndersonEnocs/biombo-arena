@@ -1046,7 +1046,7 @@ export class BiomboEngineService {
       if (this.tertiaryRig) {
         this.clearBallEffects(this.tertiaryRig.root);
         this.scene.remove(this.tertiaryRig.root);
-        this.secondaryState.set('IDLE');
+        this.tertiaryRig = undefined;
       }
       this.tertiaryState.set('IDLE');
       this.tertiaryExtractedBalls.set([]);
