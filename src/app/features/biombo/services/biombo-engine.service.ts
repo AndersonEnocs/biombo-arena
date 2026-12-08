@@ -66,6 +66,11 @@ export class BiomboEngineService {
   private camera!: THREE.PerspectiveCamera;
   private renderer!: THREE.WebGLRenderer;
   private backgroundTexture?: THREE.CubeTexture;
+  private environmentRenderTarget?: THREE.WebGLRenderTarget;
+  private environmentTexture?: THREE.Texture;
+  private satinRoughnessMap?: THREE.CanvasTexture;
+  private satinBumpMap?: THREE.CanvasTexture;
+  private brushedMetalMap?: THREE.CanvasTexture;
   private backdropRoot?: THREE.Group;
   private readonly backdropLogoSlots: Array<Array<{
     object: THREE.Object3D;
@@ -180,9 +185,30 @@ export class BiomboEngineService {
       const width = container.clientWidth || window.innerWidth;
       const height = container.clientHeight || window.innerHeight;
 
+      const probeCanvas = document.createElement('canvas');
+      if (!probeCanvas.getContext('webgl2')) {
+        throw new Error('WebGL 2 no disponible.');
+      }
+
+      this.renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        canvas: probeCanvas,
+        powerPreference: 'high-performance',
+      });
+      this.renderer.setSize(width, height);
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.12;
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      this.ensureProceduralTextures();
+
       this.scene = new THREE.Scene();
       this.backgroundTexture = await this.loadBackgroundTexture(this.backgrounds[0].folder);
-      this.scene.environment = this.backgroundTexture;
+      this.scene.environment = this.buildEnvironmentTexture(this.backgroundTexture);
 
       const lotteryModel = await new GLTFLoader().loadAsync('/assets/loteria.glb');
       this.machineModelNormalization.copy(this.createMachineModelNormalization(lotteryModel.scene));
@@ -215,57 +241,47 @@ export class BiomboEngineService {
       this.baseCameraTarget.set(0, 0, 0);
       this.currentCameraTarget.copy(this.baseCameraTarget);
 
-      const probeCanvas = document.createElement('canvas');
-      if (!probeCanvas.getContext('webgl2')) {
-        throw new Error('WebGL 2 no disponible.');
-      }
-
-      this.renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: false,
-        canvas: probeCanvas,
-        powerPreference: 'high-performance',
-      });
-      this.renderer.setSize(width, height);
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.18;
-      this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
       container.replaceChildren(this.renderer.domElement);
 
-      const ambientLight = new THREE.AmbientLight(0xffffff, 0.52);
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.24);
       this.scene.add(ambientLight);
 
-      const hemisphereLight = new THREE.HemisphereLight(0xdbeeff, 0x1c2028, 0.55);
+      const hemisphereLight = new THREE.HemisphereLight(0xeaf4ff, 0x222630, 0.78);
       this.scene.add(hemisphereLight);
 
-      const mainLight = new THREE.DirectionalLight(0xffffff, 2.2);
-      mainLight.position.set(16, 32, 28);
+      const mainLight = new THREE.DirectionalLight(0xfffaf2, 2.45);
+      mainLight.position.set(18, 34, 30);
       mainLight.castShadow = true;
       mainLight.shadow.mapSize.width = 2048;
       mainLight.shadow.mapSize.height = 2048;
-      mainLight.shadow.camera.near = 0.5;
-      mainLight.shadow.camera.far = 140;
-      mainLight.shadow.bias = -0.0004;
-      mainLight.shadow.normalBias = 0.02;
+      mainLight.shadow.camera.left = -45;
+      mainLight.shadow.camera.right = 45;
+      mainLight.shadow.camera.top = 38;
+      mainLight.shadow.camera.bottom = -38;
+      mainLight.shadow.camera.near = 1;
+      mainLight.shadow.camera.far = 160;
+      mainLight.shadow.radius = 2.5;
+      mainLight.shadow.bias = -0.00025;
+      mainLight.shadow.normalBias = 0.03;
       this.scene.add(mainLight);
 
-      const frontFillLight = new THREE.DirectionalLight(0xffffff, 0.85);
-      frontFillLight.position.set(0, 12, 42);
+      const frontFillLight = new THREE.DirectionalLight(0xe8f1ff, 0.72);
+      frontFillLight.position.set(-14, 14, 42);
       this.scene.add(frontFillLight);
 
-      const rimLightLeft = new THREE.PointLight(0x70b4ff, 26, 95);
-      rimLightLeft.position.set(-26, 12, 12);
+      const topSoftboxLight = new THREE.DirectionalLight(0xf6f9ff, 0.55);
+      topSoftboxLight.position.set(0, 42, 10);
+      this.scene.add(topSoftboxLight);
+
+      const rimLightLeft = new THREE.PointLight(0x7ac0ff, 28, 100);
+      rimLightLeft.position.set(-28, 14, 12);
       this.scene.add(rimLightLeft);
 
-      const rimLightRight = new THREE.PointLight(0xe6f2ff, 18, 95);
-      rimLightRight.position.set(26, -8, 16);
+      const rimLightRight = new THREE.PointLight(0xfff2e0, 20, 100);
+      rimLightRight.position.set(28, -6, 16);
       this.scene.add(rimLightRight);
 
-      const chamberGlowLight = new THREE.PointLight(0x80d8ff, 14, 22);
+      const chamberGlowLight = new THREE.PointLight(0x8be2ff, 12, 24);
       chamberGlowLight.position.set(0, 0, 0.5);
       this.scene.add(chamberGlowLight);
 
@@ -324,6 +340,113 @@ export class BiomboEngineService {
     }
   }
 
+  private buildEnvironmentTexture(cubeTexture: THREE.CubeTexture): THREE.Texture {
+    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    pmremGenerator.compileCubemapShader();
+    const nextTarget = pmremGenerator.fromCubemap(cubeTexture);
+    pmremGenerator.dispose();
+    this.environmentRenderTarget?.dispose();
+    this.environmentRenderTarget = nextTarget;
+    this.environmentTexture = nextTarget.texture;
+    return nextTarget.texture;
+  }
+
+  private ensureProceduralTextures(): void {
+    if (!this.satinRoughnessMap) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const img = ctx.createImageData(256, 256);
+        const data = img.data;
+        let seed = 1337;
+        for (let i = 0; i < data.length; i += 4) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const v = 224 + ((seed >>> 24) & 31);
+          data[i] = v;
+          data[i + 1] = v;
+          data[i + 2] = v;
+          data[i + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(4, 4);
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.needsUpdate = true;
+      this.satinRoughnessMap = tex;
+    }
+
+    if (!this.satinBumpMap) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const img = ctx.createImageData(256, 256);
+        const data = img.data;
+        let seed = 4242;
+        for (let i = 0; i < data.length; i += 4) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const v = 120 + ((seed >>> 24) & 15);
+          data[i] = v;
+          data[i + 1] = v;
+          data[i + 2] = v;
+          data[i + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(6, 6);
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.needsUpdate = true;
+      this.satinBumpMap = tex;
+    }
+
+    if (!this.brushedMetalMap) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const img = ctx.createImageData(256, 256);
+        const data = img.data;
+        let seed = 98765;
+        for (let y = 0; y < 256; y++) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const rowTone = 195 + ((seed >>> 24) & 45);
+          for (let x = 0; x < 256; x++) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            const fine = ((seed >>> 25) & 15) - 7;
+            const v = Math.max(150, Math.min(255, rowTone + fine));
+            const idx = (y * 256 + x) * 4;
+            data[idx] = v;
+            data[idx + 1] = v;
+            data[idx + 2] = v;
+            data[idx + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 6);
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.needsUpdate = true;
+      this.brushedMetalMap = tex;
+    }
+  }
+
+  private getEnvMap(): THREE.Texture | null {
+    return this.environmentTexture ?? this.backgroundTexture ?? null;
+  }
+
   private createLotteryTable(color: number): THREE.Group {
     const table = new THREE.Group();
     table.name = 'biombo-table-asset';
@@ -331,72 +454,96 @@ export class BiomboEngineService {
     table.rotation.y = Math.PI / 2;
     table.scale.setScalar(scale);
 
-    const backWallMaterial = new THREE.MeshStandardMaterial({
+    const envMap = this.getEnvMap();
+
+    const backWallMaterial = new THREE.MeshPhysicalMaterial({
       color: 0xf5f6f8,
-      roughness: 0.22,
-      metalness: 0.15,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 0.95,
+      roughness: 0.26,
+      metalness: 0.08,
+      roughnessMap: this.satinRoughnessMap ?? null,
+      bumpMap: this.satinBumpMap ?? null,
+      bumpScale: 0.004,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.2,
+      envMap,
+      envMapIntensity: 1.05,
     });
 
-    const chuteRailsMaterial = new THREE.MeshStandardMaterial({
+    const chuteRailsMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x22262e,
-      metalness: 0.92,
-      roughness: 0.18,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 1.15,
+      metalness: 0.9,
+      roughness: 0.22,
+      roughnessMap: this.brushedMetalMap ?? null,
+      bumpMap: this.brushedMetalMap ?? null,
+      bumpScale: 0.01,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.16,
+      envMap,
+      envMapIntensity: 1.45,
     });
 
     const chuteGlassMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
+      color: 0xf4f9ff,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.15,
       roughness: 0.01,
       metalness: 0.0,
+      ior: 1.5,
+      reflectivity: 1.0,
+      specularIntensity: 1.0,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
+      clearcoatRoughness: 0.015,
       side: THREE.DoubleSide,
       depthWrite: false,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 0.9,
-    });
-
-    const chromeMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      metalness: 0.98,
-      roughness: 0.1,
-      envMap: this.backgroundTexture ?? null,
+      envMap,
       envMapIntensity: 1.35,
     });
 
-    const railGlassMaterial = new THREE.MeshPhysicalMaterial({
+    const chromeMaterial = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      transparent: true,
-      opacity: 0.20,
-      roughness: 0.02,
-      metalness: 0.05,
-      reflectivity: 1.0,
+      metalness: 0.98,
+      roughness: 0.06,
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 1.25,
+      envMap,
+      envMapIntensity: 1.75,
     });
 
-    const railBedMaterial = new THREE.MeshStandardMaterial({
+    const railGlassMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0xf4f9ff,
+      transparent: true,
+      opacity: 0.18,
+      roughness: 0.015,
+      metalness: 0.02,
+      ior: 1.52,
+      reflectivity: 1.0,
+      specularIntensity: 1.0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.015,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      envMap,
+      envMapIntensity: 1.65,
+    });
+
+    const railBedMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x14161b,
-      roughness: 0.32,
-      metalness: 0.8,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 0.9,
+      roughness: 0.28,
+      metalness: 0.84,
+      roughnessMap: this.brushedMetalMap ?? null,
+      bumpMap: this.brushedMetalMap ?? null,
+      bumpScale: 0.008,
+      clearcoat: 0.25,
+      clearcoatRoughness: 0.2,
+      envMap,
+      envMapIntensity: 1.15,
     });
 
     const railNeonStripMaterial = new THREE.MeshStandardMaterial({
       color: 0x00f0ff,
       emissive: 0x00d2ff,
-      emissiveIntensity: 3.8,
-      roughness: 0.15,
+      emissiveIntensity: 3.4,
+      roughness: 0.12,
       metalness: 0.1,
     });
 
@@ -454,26 +601,31 @@ export class BiomboEngineService {
             object.material = railBedMaterial.clone();
           }
         } else if (name === 'Base') {
-          object.material = new THREE.MeshStandardMaterial({
+          object.material = new THREE.MeshPhysicalMaterial({
             color,
-            metalness: 0.45,
-            roughness: 0.38,
-            envMap: this.backgroundTexture ?? null,
-            envMapIntensity: 0.85,
+            metalness: 0.28,
+            roughness: 0.26,
+            roughnessMap: this.satinRoughnessMap ?? null,
+            bumpMap: this.satinBumpMap ?? null,
+            bumpScale: 0.005,
+            clearcoat: 0.48,
+            clearcoatRoughness: 0.18,
+            envMap,
+            envMapIntensity: 1.15,
           });
         } else {
           object.material = Array.isArray(object.material)
             ? object.material.map((mat) => {
               const clone = mat.clone();
               if ('envMap' in clone) {
-                clone.envMap = this.backgroundTexture ?? null;
+                clone.envMap = envMap;
               }
               return clone;
             })
             : (() => {
               const clone = object.material.clone();
               if ('envMap' in clone) {
-                clone.envMap = this.backgroundTexture ?? null;
+                clone.envMap = envMap;
               }
               return clone;
             })();
@@ -491,6 +643,8 @@ export class BiomboEngineService {
       return;
     }
 
+    const envMap = this.getEnvMap();
+
     const mechanism = new THREE.Group();
     mechanism.name = 'internal-mechanism';
     mechanism.position.set(0, 0, 0);
@@ -507,27 +661,34 @@ export class BiomboEngineService {
     const neonRingMaterial = new THREE.MeshStandardMaterial({
       color: 0x00f0ff,
       emissive: 0x00d2ff,
-      emissiveIntensity: 3.8,
-      roughness: 0.15,
+      emissiveIntensity: 3.4,
+      roughness: 0.12,
       metalness: 0.1,
     });
 
-    const paddleMaterial = new THREE.MeshStandardMaterial({
+    const paddleMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x454e5c,
       emissive: 0x061b24,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.28,
       metalness: 0.92,
-      roughness: 0.16,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 1.45,
+      roughness: 0.18,
+      roughnessMap: this.brushedMetalMap ?? null,
+      bumpMap: this.brushedMetalMap ?? null,
+      bumpScale: 0.01,
+      clearcoat: 0.4,
+      clearcoatRoughness: 0.14,
+      envMap,
+      envMapIntensity: 1.65,
     });
 
-    const chromeMaterial = new THREE.MeshStandardMaterial({
+    const chromeMaterial = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       metalness: 0.98,
-      roughness: 0.08,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 1.5,
+      roughness: 0.06,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMap,
+      envMapIntensity: 1.75,
     });
 
     const paddleTemplate = this.findModelObject(lotteryScene, 'Paddle')
@@ -653,26 +814,26 @@ export class BiomboEngineService {
       const texture = await this.loadBackgroundTexture(nextBackground.folder);
       const previousTexture = this.backgroundTexture;
       this.backgroundTexture = texture;
+      const envTexture = this.buildEnvironmentTexture(texture);
       this.scene.background = this.backdropRoot ? new THREE.Color(0x05070a) : texture;
-      this.scene.environment = texture;
+      this.scene.environment = envTexture;
 
-      if (this.backdropRoot) {
-        this.backdropRoot.traverse((obj) => {
-          if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-            obj.material.envMap = texture ?? null;
-            obj.material.needsUpdate = true;
+      this.scene.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) {
+          return;
+        }
+        const updateMat = (mat: THREE.Material): void => {
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            mat.envMap = envTexture;
+            mat.needsUpdate = true;
           }
-        });
-      }
-
-      if (this.stagePodium) {
-        this.stagePodium.traverse((obj) => {
-          if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-            obj.material.envMap = texture ?? null;
-            obj.material.needsUpdate = true;
-          }
-        });
-      }
+        };
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach(updateMat);
+        } else if (obj.material) {
+          updateMat(obj.material);
+        }
+      });
 
       this.currentBackgroundIndex = nextIndex;
       this.backgroundName.set(nextBackground.label);
@@ -753,6 +914,8 @@ export class BiomboEngineService {
     backdrop.scale.set(3.2, 3.2, 3.2);
     this.backdropLogoSlots.length = 0;
     const backdropLogoParts = new Map<string, THREE.Object3D>();
+    const envMap = this.getEnvMap();
+    const maxAnisotropy = this.renderer ? Math.min(16, this.renderer.capabilities.getMaxAnisotropy()) : 8;
 
     const missingParts: string[] = [];
     for (const name of backdropPartNames) {
@@ -778,11 +941,20 @@ export class BiomboEngineService {
         const enhanceMaterial = (mat: THREE.Material): THREE.Material => {
           if (mat instanceof THREE.MeshStandardMaterial) {
             const clone = mat.clone();
-            clone.envMap = this.backgroundTexture ?? null;
-            clone.envMapIntensity = 0.55;
+            clone.envMap = envMap;
+            clone.envMapIntensity = 0.72;
             clone.color.multiplyScalar(0.45);
             clone.roughness = Math.min(0.45, Math.max(0.18, clone.roughness * 0.85));
             clone.metalness = Math.min(0.35, clone.metalness);
+            if (clone.map) {
+              clone.map.anisotropy = maxAnisotropy;
+            }
+            if (clone.roughnessMap) {
+              clone.roughnessMap.anisotropy = maxAnisotropy;
+            }
+            if (clone.normalMap) {
+              clone.normalMap.anisotropy = maxAnisotropy;
+            }
             return clone;
           }
           return mat;
@@ -841,8 +1013,13 @@ export class BiomboEngineService {
       color: 0x424749,
       emissive: 0x050607,
       emissiveIntensity: 0.12,
-      roughness: 0.92,
-      metalness: 0.02,
+      roughness: 0.88,
+      metalness: 0.04,
+      roughnessMap: this.satinRoughnessMap ?? null,
+      bumpMap: this.satinBumpMap ?? null,
+      bumpScale: 0.008,
+      envMap: this.getEnvMap(),
+      envMapIntensity: 0.45,
       side: THREE.BackSide,
     });
     const wallMesh = new THREE.Mesh(
@@ -856,8 +1033,10 @@ export class BiomboEngineService {
 
     const seamMaterial = new THREE.MeshStandardMaterial({
       color: 0x6c7072,
-      roughness: 0.94,
-      metalness: 0.01,
+      roughness: 0.82,
+      metalness: 0.08,
+      envMap: this.getEnvMap(),
+      envMapIntensity: 0.5,
     });
     for (let index = 1; index < 12; index++) {
       const angle = startAngle + (Math.PI * index) / 12;
@@ -1528,21 +1707,29 @@ export class BiomboEngineService {
     const podiumDepth = 24;
     const centerY = frontBaseY + podiumHeight / 2;
     const centerZ = -depthSeparation;
+    const envMap = this.getEnvMap();
 
-    const stoneMaterial = new THREE.MeshStandardMaterial({
+    const stoneMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x222429,
-      roughness: 0.32,
+      roughness: 0.3,
       metalness: 0.22,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 0.85,
+      roughnessMap: this.satinRoughnessMap ?? null,
+      bumpMap: this.satinBumpMap ?? null,
+      bumpScale: 0.008,
+      clearcoat: 0.25,
+      clearcoatRoughness: 0.28,
+      envMap,
+      envMapIntensity: 0.95,
     });
 
-    const goldMaterial = new THREE.MeshStandardMaterial({
+    const goldMaterial = new THREE.MeshPhysicalMaterial({
       color: 0xd4af37,
-      roughness: 0.18,
-      metalness: 0.88,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 1.1,
+      roughness: 0.14,
+      metalness: 0.92,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      envMap,
+      envMapIntensity: 1.45,
     });
 
     const baseGeo = new THREE.BoxGeometry(podiumWidth, podiumHeight, podiumDepth);
@@ -1692,6 +1879,7 @@ export class BiomboEngineService {
 
     const scale = 0.92 / 0.079;
     const centerOffset = new THREE.Vector3(0.02, 3.03, 0.0);
+    const envMap = this.getEnvMap();
 
     const chamberObjects = new Map<string, THREE.Object3D>();
     lotteryScene.traverse((object) => {
@@ -1704,51 +1892,54 @@ export class BiomboEngineService {
     });
 
     const curvedGlassMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0xdbeeff,
-      metalness: 0.05,
-      roughness: 0.02,
+      color: 0xe6f2ff,
+      metalness: 0.0,
+      roughness: 0.025,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.14,
       ior: 1.52,
       reflectivity: 1.0,
+      specularIntensity: 1.0,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.01,
+      clearcoatRoughness: 0.015,
       side: THREE.FrontSide,
       depthWrite: false,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 1.85,
+      envMap,
+      envMapIntensity: 2.2,
     });
 
     const frontGlassMaterial = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      metalness: 0.02,
-      roughness: 0.0,
+      metalness: 0.0,
+      roughness: 0.01,
       transparent: true,
-      opacity: 0.07,
+      opacity: 0.055,
       ior: 1.52,
       reflectivity: 1.0,
+      specularIntensity: 1.0,
       clearcoat: 1.0,
       clearcoatRoughness: 0.01,
       side: THREE.FrontSide,
       depthWrite: false,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 1.45,
+      envMap,
+      envMapIntensity: 1.65,
     });
 
     const frontRimMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0xeaf4ff,
-      metalness: 0.25,
-      roughness: 0.05,
+      color: 0xf2f8ff,
+      metalness: 0.18,
+      roughness: 0.04,
       transparent: true,
-      opacity: 0.34,
-      ior: 1.52,
+      opacity: 0.36,
+      ior: 1.54,
       reflectivity: 1.0,
+      specularIntensity: 1.0,
       clearcoat: 1.0,
       clearcoatRoughness: 0.01,
       side: THREE.FrontSide,
       depthWrite: false,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 2.0,
+      envMap,
+      envMapIntensity: 2.35,
     });
 
     let glassBodyClone: THREE.Object3D | undefined;
@@ -1873,13 +2064,15 @@ export class BiomboEngineService {
   private createNumberedBallMaterial(value: number, config: BiomboConfig): THREE.MeshPhysicalMaterial {
     return new THREE.MeshPhysicalMaterial({
       map: this.createBallNumberTexture(value, config),
-      roughness: 0.06,
-      metalness: 0.04,
+      roughness: 0.045,
+      metalness: 0.03,
+      ior: 1.54,
+      specularIntensity: 1.0,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.015,
+      clearcoatRoughness: 0.01,
       reflectivity: 1.0,
-      envMap: this.backgroundTexture ?? null,
-      envMapIntensity: 1.15,
+      envMap: this.getEnvMap(),
+      envMapIntensity: 1.35,
     });
   }
 
@@ -2683,12 +2876,27 @@ export class BiomboEngineService {
     ctx.fillStyle = typeof baseColor === 'number' ? `#${baseColor.toString(16).padStart(6, '0')}` : baseColor;
     ctx.fillRect(0, 0, 1024, 1024);
 
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.12)';
+    const bandShade = ctx.createRadialGradient(512, 512, 320, 512, 512, 720);
+    bandShade.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
+    bandShade.addColorStop(0.55, 'rgba(0, 0, 0, 0.0)');
+    bandShade.addColorStop(1, 'rgba(0, 0, 0, 0.20)');
+    ctx.fillStyle = bandShade;
+    ctx.fillRect(0, 0, 1024, 1024);
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
     ctx.beginPath();
-    ctx.arc(512, 512, 332, 0, Math.PI * 2);
+    ctx.arc(512, 512, 334, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(512, 512, 320, 0, Math.PI * 2);
+    ctx.fill();
+
+    const innerFaceShade = ctx.createRadialGradient(512, 512, 240, 512, 512, 320);
+    innerFaceShade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    innerFaceShade.addColorStop(1, 'rgba(0, 0, 0, 0.06)');
+    ctx.fillStyle = innerFaceShade;
     ctx.beginPath();
     ctx.arc(512, 512, 320, 0, Math.PI * 2);
     ctx.fill();
@@ -2759,6 +2967,15 @@ export class BiomboEngineService {
       });
       this.stagePodium = undefined;
     }
+    this.satinRoughnessMap?.dispose();
+    this.satinRoughnessMap = undefined;
+    this.satinBumpMap?.dispose();
+    this.satinBumpMap = undefined;
+    this.brushedMetalMap?.dispose();
+    this.brushedMetalMap = undefined;
+    this.environmentRenderTarget?.dispose();
+    this.environmentRenderTarget = undefined;
+    this.environmentTexture = undefined;
     this.renderer?.dispose();
     this.backgroundTexture?.dispose();
     this.backgroundTexture = undefined;
