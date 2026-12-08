@@ -60,13 +60,13 @@ export interface BiomboResultBoard {
 
     .results-panel {
       padding: 10px;
-      color: #fffff;
-      background: rgba(255, 255, 255, 0.29);
+      background: #8a8a8a;
+      background: linear-gradient(114deg,rgba(138, 138, 138, 1) 0%, rgba(0, 0, 0, 1) 100%);
       border-radius: 16px;
       box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
       backdrop-filter: blur(7.4px);
       -webkit-backdrop-filter: blur(7.4px);
-      border: 1px solid rgba(255, 255, 255, 0.29);
+      border: 1px solid rgba(255, 255, 255, 0.29); 
     }
 
     .results-heading,

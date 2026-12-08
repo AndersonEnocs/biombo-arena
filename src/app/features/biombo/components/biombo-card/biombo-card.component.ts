@@ -161,8 +161,8 @@ import { BiomboResultBoard, BiomboResultsComponent } from '../biombo-results/bio
       place-items: center;
       padding: 0;
       color: #f4f6fa;
-      background: rgba(10, 12, 18, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: #8a8a8a;
+      background: linear-gradient(114deg,rgba(138, 138, 138, 1) 0%, rgba(0, 0, 0, 1) 100%);
       border-radius: 12px;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
       backdrop-filter: blur(14px);
@@ -224,7 +224,8 @@ import { BiomboResultBoard, BiomboResultsComponent } from '../biombo-results/bio
       justify-content: space-between;
       align-items: center;
       padding: 10px 58px;
-      background: rgba(10, 12, 18, 0.65);
+      background: #8a8a8a;
+      background: linear-gradient(114deg,rgba(138, 138, 138, 1) 0%, rgba(0, 0, 0, 1) 100%);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.08);
