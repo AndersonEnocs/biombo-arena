@@ -128,6 +128,9 @@ export class BiomboEngineService {
   private cameraViewOffsetX: number | null = null;
   private cameraViewOffsetWidth = 0;
   private cameraViewOffsetHeight = 0;
+  private isIntroActive = false;
+  private introStartTime = 0;
+  private readonly introDurationMs = 4800;
 
   private readonly agitationPalette = [
     0x00d2ff,
@@ -177,6 +180,8 @@ export class BiomboEngineService {
     this.cameraViewOffsetX = null;
     this.cameraViewOffsetWidth = 0;
     this.cameraViewOffsetHeight = 0;
+    this.isIntroActive = false;
+    this.introStartTime = 0;
     this.clearBallEffects();
 
     try {
@@ -329,6 +334,7 @@ export class BiomboEngineService {
         this.createQuaternaryRig(quaternaryConfig);
       }
       this.updateSceneLayout(width, height);
+      this.startIntroSweep();
 
       this.ngZone.runOutsideAngular(() => this.animate());
       this.isReady.set(true);
@@ -338,6 +344,51 @@ export class BiomboEngineService {
       this.errorMessage.set(message);
       throw new Error(message);
     }
+  }
+
+  private getActiveBiomboCount(): number {
+    let count = 1;
+    if (this.secondaryRig) count++;
+    if (this.tertiaryRig) count++;
+    if (this.quaternaryRig) count++;
+    return count;
+  }
+
+  private startIntroSweep(): void {
+    this.introStartTime = performance.now();
+    this.isIntroActive = true;
+    this.applyIntroCameraPosition(this.introStartTime);
+  }
+
+  private applyIntroCameraPosition(now: number): boolean {
+    if (!this.isIntroActive || this.activeExtractingRoot) {
+      this.isIntroActive = false;
+      return false;
+    }
+
+    const elapsed = Math.max(0, now - this.introStartTime);
+    if (elapsed >= this.introDurationMs) {
+      this.isIntroActive = false;
+      return false;
+    }
+
+    const progress = elapsed / this.introDurationMs;
+    const eased = progress < 0.5
+      ? 4 * progress * progress * progress
+      : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+    const startAngle = -0.45 * Math.PI;
+    const currentAngle = startAngle * (1 - eased);
+    const baseRadius = Math.hypot(this.baseCameraPosition.x, this.baseCameraPosition.z);
+    const startRadius = Math.max(baseRadius * 1.18, 62);
+    const currentRadius = THREE.MathUtils.lerp(startRadius, baseRadius, eased);
+    const introX = Math.sin(currentAngle) * currentRadius;
+    const introZ = Math.cos(currentAngle) * currentRadius;
+    const introY = this.baseCameraPosition.y - 1.4 * (1 - eased);
+
+    this.camera.position.set(introX, introY, introZ);
+    this.currentCameraTarget.copy(this.baseCameraTarget);
+    this.camera.lookAt(this.currentCameraTarget);
+    return true;
   }
 
   private buildEnvironmentTexture(cubeTexture: THREE.CubeTexture): THREE.Texture {
@@ -1129,6 +1180,8 @@ export class BiomboEngineService {
       return;
     }
 
+    const previousCount = this.getActiveBiomboCount();
+
     if (!config) {
       this.clearSecondaryTimers();
       if (this.secondaryRig) {
@@ -1139,6 +1192,11 @@ export class BiomboEngineService {
       this.secondaryState.set('IDLE');
       this.secondaryExtractedBalls.set([]);
       this.updateSceneLayout(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
+      if (this.getActiveBiomboCount() !== previousCount) {
+        this.activeExtractingRoot = null;
+        this.cameraSequence = 'overview';
+        this.startIntroSweep();
+      }
       return;
     }
 
@@ -1156,6 +1214,11 @@ export class BiomboEngineService {
     this.secondaryExtractedBalls.set([]);
     this.createSecondaryRig(config);
     this.updateSceneLayout(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
+    if (this.getActiveBiomboCount() !== previousCount) {
+      this.activeExtractingRoot = null;
+      this.cameraSequence = 'overview';
+      this.startIntroSweep();
+    }
   }
 
   private createSecondaryRig(config: BiomboConfig): void {
@@ -1220,6 +1283,8 @@ export class BiomboEngineService {
       return;
     }
 
+    const previousCount = this.getActiveBiomboCount();
+
     if (!config) {
       this.clearTertiaryTimers();
       if (this.tertiaryRig) {
@@ -1230,6 +1295,11 @@ export class BiomboEngineService {
       this.tertiaryState.set('IDLE');
       this.tertiaryExtractedBalls.set([]);
       this.updateSceneLayout(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
+      if (this.getActiveBiomboCount() !== previousCount) {
+        this.activeExtractingRoot = null;
+        this.cameraSequence = 'overview';
+        this.startIntroSweep();
+      }
       return;
     }
 
@@ -1247,6 +1317,11 @@ export class BiomboEngineService {
     this.tertiaryExtractedBalls.set([]);
     this.createTertiaryRig(config);
     this.updateSceneLayout(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
+    if (this.getActiveBiomboCount() !== previousCount) {
+      this.activeExtractingRoot = null;
+      this.cameraSequence = 'overview';
+      this.startIntroSweep();
+    }
   }
 
   private createTertiaryRig(config: BiomboConfig): void {
@@ -1311,6 +1386,8 @@ export class BiomboEngineService {
       return;
     }
 
+    const previousCount = this.getActiveBiomboCount();
+
     if (!config) {
       this.clearQuaternaryTimers();
       if (this.quaternaryRig) {
@@ -1321,6 +1398,11 @@ export class BiomboEngineService {
       this.quaternaryState.set('IDLE');
       this.quaternaryExtractedBalls.set([]);
       this.updateSceneLayout(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
+      if (this.getActiveBiomboCount() !== previousCount) {
+        this.activeExtractingRoot = null;
+        this.cameraSequence = 'overview';
+        this.startIntroSweep();
+      }
       return;
     }
 
@@ -1338,6 +1420,11 @@ export class BiomboEngineService {
     this.quaternaryExtractedBalls.set([]);
     this.createQuaternaryRig(config);
     this.updateSceneLayout(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
+    if (this.getActiveBiomboCount() !== previousCount) {
+      this.activeExtractingRoot = null;
+      this.cameraSequence = 'overview';
+      this.startIntroSweep();
+    }
   }
 
   private createQuaternaryRig(config: BiomboConfig): void {
@@ -1685,6 +1772,10 @@ export class BiomboEngineService {
       if (this.stagePodium) {
         this.stagePodium.visible = false;
       }
+    }
+
+    if (this.isIntroActive) {
+      this.applyIntroCameraPosition(performance.now());
     }
   }
 
@@ -2459,6 +2550,14 @@ export class BiomboEngineService {
       }
     }
 
+    if (this.applyIntroCameraPosition(now)) {
+      this.updateFocusedCameraViewOffset();
+      if (this.renderer && this.scene && this.camera) {
+        this.renderer.render(this.scene, this.camera);
+      }
+      return;
+    }
+
     let targetCamPos: THREE.Vector3;
     let targetCamLook: THREE.Vector3;
 
@@ -2550,6 +2649,7 @@ export class BiomboEngineService {
       return;
     }
 
+    this.isIntroActive = false;
     const shouldDropBalls = !this.hasPlayedGame;
     this.clearTimers();
     this.clearSecondaryTimers();
