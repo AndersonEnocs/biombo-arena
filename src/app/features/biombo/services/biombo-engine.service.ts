@@ -7,6 +7,10 @@ import { BiomboConfig, BiomboState, generateBiomboResults } from '../utilities/b
 
 type BallExitAnimation = {
   mesh: THREE.Mesh;
+  door?: THREE.Object3D;
+  doorClosedRotation?: THREE.Quaternion;
+  doorOpenRotation?: THREE.Quaternion;
+  doorStartsOpen: boolean;
   startAt: number;
   duration: number;
   curve: THREE.CatmullRomCurve3;
@@ -19,6 +23,11 @@ type BallExitAnimation = {
   startRotY?: number;
   startRotX?: number;
   targetRotZ?: number;
+};
+
+type CollectorDoorState = {
+  closedRotation: THREE.Quaternion;
+  openRotation: THREE.Quaternion;
 };
 
 type AgitationBallState = {
@@ -105,6 +114,8 @@ export class BiomboEngineService {
   private agitationBallStates: AgitationBallState[] = [];
   private readonly lotteryTableTemplates = new Map<string, THREE.Object3D>();
   private readonly machineModelNormalization = new THREE.Matrix4();
+  private readonly collectorDoorStates = new WeakMap<THREE.Object3D, CollectorDoorState>();
+  private collectorDoorRotationDelta = new THREE.Quaternion();
   private lastAgitationFrame = 0;
   private hasPlayedGame = false;
   private readonly shuffleDurationMs = 8000;
@@ -217,6 +228,7 @@ export class BiomboEngineService {
 
       const lotteryModel = await new GLTFLoader().loadAsync('/assets/loteria.glb');
       this.machineModelNormalization.copy(this.createMachineModelNormalization(lotteryModel.scene));
+      this.collectorDoorRotationDelta = this.createCollectorDoorRotationDelta(lotteryModel.animations);
 
       if (this.enableDetailedBackdrop) {
         try {
@@ -1175,6 +1187,66 @@ export class BiomboEngineService {
     return clone;
   }
 
+  private createCollectorDoorRotationDelta(animations: THREE.AnimationClip[]): THREE.Quaternion {
+    const collectorClip = animations.find((clip) => /collectoraction/i.test(clip.name));
+    const rotationTrack = collectorClip?.tracks.find((track) =>
+      track.name.toLowerCase().includes('collector.quaternion'),
+    );
+
+    if (!rotationTrack || rotationTrack.getValueSize() !== 4 || rotationTrack.times.length === 0) {
+      throw new Error('No se encontró la animación de apertura del receptáculo del biombo.');
+    }
+
+    const closedRotation = new THREE.Quaternion().fromArray(rotationTrack.values, 0);
+    let openRotation = closedRotation.clone();
+    let maximumOpenAngle = 0;
+
+    for (let index = 1; index < rotationTrack.times.length; index++) {
+      const rotation = new THREE.Quaternion().fromArray(rotationTrack.values, index * 4).normalize();
+      const openAngle = closedRotation.angleTo(rotation);
+      if (openAngle > maximumOpenAngle) {
+        maximumOpenAngle = openAngle;
+        openRotation = rotation;
+      }
+    }
+
+    if (maximumOpenAngle < Math.PI / 4) {
+      throw new Error('La animación del receptáculo no contiene una apertura válida.');
+    }
+
+    return closedRotation.invert().multiply(openRotation).normalize();
+  }
+
+  private getCollectorDoorState(door: THREE.Object3D): CollectorDoorState {
+    let state = this.collectorDoorStates.get(door);
+    if (!state) {
+      const closedRotation = door.quaternion.clone();
+      state = {
+        closedRotation,
+        openRotation: closedRotation.clone().multiply(this.collectorDoorRotationDelta),
+      };
+      this.collectorDoorStates.set(door, state);
+    }
+    return state;
+  }
+
+  private cloneMachineRoot(): THREE.Group {
+    const root = this.machineRoot.clone(true);
+    const sourceDoor = this.machineRoot.getObjectByName('Collector');
+    const clonedDoor = root.getObjectByName('Collector');
+
+    if (sourceDoor && clonedDoor) {
+      const sourceState = this.getCollectorDoorState(sourceDoor);
+      clonedDoor.quaternion.copy(sourceState.closedRotation);
+      this.collectorDoorStates.set(clonedDoor, {
+        closedRotation: sourceState.closedRotation.clone(),
+        openRotation: sourceState.openRotation.clone(),
+      });
+    }
+
+    return root;
+  }
+
   public setSecondaryConfig(config: BiomboConfig | null): void {
     if (!this.isReady() || !this.scene || !this.machineRoot) {
       return;
@@ -1222,7 +1294,7 @@ export class BiomboEngineService {
   }
 
   private createSecondaryRig(config: BiomboConfig): void {
-    const root = this.machineRoot.clone(true);
+    const root = this.cloneMachineRoot();
     root.name = 'biombo-machine-beta';
     this.setLotteryTableColor(root, 0x17191f);
 
@@ -1325,7 +1397,7 @@ export class BiomboEngineService {
   }
 
   private createTertiaryRig(config: BiomboConfig): void {
-    const root = this.machineRoot.clone(true);
+    const root = this.cloneMachineRoot();
     root.name = 'biombo-machine-gamma';
     this.setLotteryTableColor(root, 0xc62828);
 
@@ -1428,7 +1500,7 @@ export class BiomboEngineService {
   }
 
   private createQuaternaryRig(config: BiomboConfig): void {
-    const root = this.machineRoot.clone(true);
+    const root = this.cloneMachineRoot();
     root.name = 'biombo-machine-delta';
     this.setLotteryTableColor(root, 0x1565c0);
 
@@ -1676,7 +1748,7 @@ export class BiomboEngineService {
       this.baseCameraPosition.set(0, 0, portrait ? 50 : 46);
 
       const lowestY = (portrait ? -separation : 0) + biomboElevation;
-      targetFloorY = lowestY - floorClearance * scale;
+      targetFloorY = lowestY + 2 - floorClearance * scale;
     } else if (this.secondaryRig) {
       const scale = portrait ? 0.38 : 0.52;
 
@@ -2505,6 +2577,17 @@ export class BiomboEngineService {
       const progress = Math.min(elapsed / anim.duration, 1);
 
       if (!anim.hasSettled) {
+        if (anim.door && anim.doorClosedRotation && anim.doorOpenRotation) {
+          const doorProgress = anim.doorStartsOpen
+            ? 1
+            : THREE.MathUtils.smoothstep(progress, 0.04, 0.22);
+          anim.door.quaternion.slerpQuaternions(
+            anim.doorClosedRotation,
+            anim.doorOpenRotation,
+            doorProgress,
+          );
+        }
+
         const easedT = progress < 0.5
           ? 2 * progress * progress
           : 1 - Math.pow(-2 * progress + 2, 2) / 2;
@@ -2938,6 +3021,11 @@ export class BiomboEngineService {
 
     mesh.position.copy(pStart);
     machineRoot.add(mesh);
+    const door = machineRoot.getObjectByName('Collector');
+    const doorState = door ? this.getCollectorDoorState(door) : undefined;
+    const doorClosedRotation = doorState?.closedRotation;
+    const doorOpenRotation = doorState?.openRotation;
+    const doorStartsOpen = !!(door && doorOpenRotation && door.quaternion.angleTo(doorOpenRotation) < 0.05);
 
     if (agitationBalls[index]) {
       agitationBalls[index].visible = false;
@@ -2945,6 +3033,10 @@ export class BiomboEngineService {
 
     this.ballEffects.push({
       mesh,
+      door,
+      doorClosedRotation,
+      doorOpenRotation,
+      doorStartsOpen,
       startAt: performance.now(),
       duration: 1.85,
       curve,
@@ -3116,6 +3208,9 @@ export class BiomboEngineService {
       if (machineRoot && animation.mesh.parent !== machineRoot) {
         remainingEffects.push(animation);
         continue;
+      }
+      if (animation.door && animation.doorOpenRotation) {
+        animation.door.quaternion.copy(animation.doorOpenRotation);
       }
       animation.mesh.parent?.remove(animation.mesh);
       animation.mesh.geometry?.dispose();
