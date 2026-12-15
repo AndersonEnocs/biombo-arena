@@ -10,7 +10,6 @@ type BallExitAnimation = {
   door?: THREE.Object3D;
   doorClosedRotation?: THREE.Quaternion;
   doorOpenRotation?: THREE.Quaternion;
-  doorStartsOpen: boolean;
   startAt: number;
   duration: number;
   curve: THREE.CatmullRomCurve3;
@@ -572,6 +571,16 @@ export class BiomboEngineService {
       envMapIntensity: 1.75,
     });
 
+    const collectorMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0x111111,
+      metalness: 0.35,
+      roughness: 0.32,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.2,
+      envMap,
+      envMapIntensity: 1.15,
+    });
+
     const railGlassMaterial = new THREE.MeshPhysicalMaterial({
       color: 0xf4f9ff,
       transparent: true,
@@ -647,8 +656,9 @@ export class BiomboEngineService {
           object.material = chuteRailsMaterial.clone();
         } else if (name === 'Ball Holder Glass') {
           object.material = chuteGlassMaterial.clone();
+        } else if (name === 'Collector') {
+          object.material = collectorMaterial.clone();
         } else if (
-          name === 'Collector' ||
           name === 'Collector_Axle' ||
           name === 'Collector_Support' ||
           name === 'Switch'
@@ -1200,10 +1210,14 @@ export class BiomboEngineService {
     const closedRotation = new THREE.Quaternion().fromArray(rotationTrack.values, 0);
     let openRotation = closedRotation.clone();
     let maximumOpenAngle = 0;
+    let firstQuarterTurn: THREE.Quaternion | undefined;
 
     for (let index = 1; index < rotationTrack.times.length; index++) {
       const rotation = new THREE.Quaternion().fromArray(rotationTrack.values, index * 4).normalize();
       const openAngle = closedRotation.angleTo(rotation);
+      if (!firstQuarterTurn && openAngle >= Math.PI / 2) {
+        firstQuarterTurn = rotation;
+      }
       if (openAngle > maximumOpenAngle) {
         maximumOpenAngle = openAngle;
         openRotation = rotation;
@@ -1214,6 +1228,7 @@ export class BiomboEngineService {
       throw new Error('La animación del receptáculo no contiene una apertura válida.');
     }
 
+    openRotation = firstQuarterTurn ?? openRotation;
     return closedRotation.invert().multiply(openRotation).normalize();
   }
 
@@ -2578,9 +2593,9 @@ export class BiomboEngineService {
 
       if (!anim.hasSettled) {
         if (anim.door && anim.doorClosedRotation && anim.doorOpenRotation) {
-          const doorProgress = anim.doorStartsOpen
-            ? 1
-            : THREE.MathUtils.smoothstep(progress, 0.04, 0.22);
+          const openingProgress = THREE.MathUtils.smoothstep(progress, 0.04, 0.4);
+          const closingProgress = THREE.MathUtils.smoothstep(progress, 0.68, 1);
+          const doorProgress = openingProgress * (1 - closingProgress);
           anim.door.quaternion.slerpQuaternions(
             anim.doorClosedRotation,
             anim.doorOpenRotation,
@@ -3025,7 +3040,6 @@ export class BiomboEngineService {
     const doorState = door ? this.getCollectorDoorState(door) : undefined;
     const doorClosedRotation = doorState?.closedRotation;
     const doorOpenRotation = doorState?.openRotation;
-    const doorStartsOpen = !!(door && doorOpenRotation && door.quaternion.angleTo(doorOpenRotation) < 0.05);
 
     if (agitationBalls[index]) {
       agitationBalls[index].visible = false;
@@ -3036,7 +3050,6 @@ export class BiomboEngineService {
       door,
       doorClosedRotation,
       doorOpenRotation,
-      doorStartsOpen,
       startAt: performance.now(),
       duration: 1.85,
       curve,
@@ -3209,8 +3222,8 @@ export class BiomboEngineService {
         remainingEffects.push(animation);
         continue;
       }
-      if (animation.door && animation.doorOpenRotation) {
-        animation.door.quaternion.copy(animation.doorOpenRotation);
+      if (animation.door && animation.doorClosedRotation) {
+        animation.door.quaternion.copy(animation.doorClosedRotation);
       }
       animation.mesh.parent?.remove(animation.mesh);
       animation.mesh.geometry?.dispose();
