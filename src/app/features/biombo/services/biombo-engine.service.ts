@@ -1,3 +1,4 @@
+
 import { inject, Injectable, NgZone, signal } from '@angular/core';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -36,6 +37,11 @@ type AgitationBallState = {
   radius: number;
   isDropping?: boolean;
   dropDelay?: number;
+  isSleeping?: boolean;
+  sleepFrames?: number;
+  startX?: number;
+  startY?: number;
+  startZ?: number;
 };
 
 type SecondaryBiomboRig = {
@@ -130,9 +136,9 @@ export class BiomboEngineService {
     paddleBaseAngle: 0,
   };
 
-  private baseCameraPosition = new THREE.Vector3(0, 0, 48);
-  private baseCameraTarget = new THREE.Vector3(0, 0, 0);
-  private currentCameraTarget = new THREE.Vector3(0, 0, 0);
+  private baseCameraPosition = new THREE.Vector3(0, 5.5, 44);
+  private baseCameraTarget = new THREE.Vector3(0, 3.5, 0);
+  private currentCameraTarget = new THREE.Vector3(0, 3.5, 0);
   private activeExtractingRoot: THREE.Group | null = null;
   private cameraSequence: 'overview' | 'shuffle' | 'draw' = 'overview';
   private cameraViewOffsetX: number | null = null;
@@ -141,6 +147,7 @@ export class BiomboEngineService {
   private isIntroActive = false;
   private introStartTime = 0;
   private readonly introDurationMs = 4800;
+  private readonly overviewFov = 60;
 
   private readonly agitationPalette = [
     0x00d2ff,
@@ -215,7 +222,7 @@ export class BiomboEngineService {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.12;
+      this.renderer.toneMappingExposure = 1.02;
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -241,7 +248,7 @@ export class BiomboEngineService {
         }
       }
       this.scene.background = this.backdropRoot
-        ? new THREE.Color(0x05070a)
+        ? new THREE.Color(0x06080c)
         : this.backgroundTexture;
 
       this.machineRoot = new THREE.Group();
@@ -249,23 +256,23 @@ export class BiomboEngineService {
       this.scene.add(this.machineRoot);
 
       const aspect = width / height;
-      this.camera = new THREE.PerspectiveCamera(60, aspect, 0.1, 1000);
-      this.camera.position.set(0, 0, 48);
-      this.camera.lookAt(0, 0, 0);
+      this.camera = new THREE.PerspectiveCamera(this.overviewFov, aspect, 0.1, 1000);
+      this.camera.position.set(0, 5.5, 44);
+      this.camera.lookAt(0, 3.5, 0);
 
       this.baseCameraPosition.copy(this.camera.position);
-      this.baseCameraTarget.set(0, 0, 0);
+      this.baseCameraTarget.set(0, 3.5, 0);
       this.currentCameraTarget.copy(this.baseCameraTarget);
 
       container.replaceChildren(this.renderer.domElement);
 
-      const ambientLight = new THREE.AmbientLight(0xffffff, 0.24);
+      const ambientLight = new THREE.AmbientLight(0xdce6f5, 0.14);
       this.scene.add(ambientLight);
 
-      const hemisphereLight = new THREE.HemisphereLight(0xeaf4ff, 0x222630, 0.78);
+      const hemisphereLight = new THREE.HemisphereLight(0xdbe8ff, 0x161920, 0.45);
       this.scene.add(hemisphereLight);
 
-      const mainLight = new THREE.DirectionalLight(0xfffaf2, 2.45);
+      const mainLight = new THREE.DirectionalLight(0xfff8ee, 1.85);
       mainLight.position.set(18, 34, 30);
       mainLight.castShadow = true;
       mainLight.shadow.mapSize.width = 2048;
@@ -277,27 +284,27 @@ export class BiomboEngineService {
       mainLight.shadow.camera.near = 1;
       mainLight.shadow.camera.far = 160;
       mainLight.shadow.radius = 2.5;
-      mainLight.shadow.bias = -0.00025;
-      mainLight.shadow.normalBias = 0.03;
+      mainLight.shadow.bias = -0.0002;
+      mainLight.shadow.normalBias = 0.025;
       this.scene.add(mainLight);
 
-      const frontFillLight = new THREE.DirectionalLight(0xe8f1ff, 0.72);
+      const frontFillLight = new THREE.DirectionalLight(0xd8e6ff, 0.52);
       frontFillLight.position.set(-14, 14, 42);
       this.scene.add(frontFillLight);
 
-      const topSoftboxLight = new THREE.DirectionalLight(0xf6f9ff, 0.55);
+      const topSoftboxLight = new THREE.DirectionalLight(0xf0f6ff, 0.48);
       topSoftboxLight.position.set(0, 42, 10);
       this.scene.add(topSoftboxLight);
 
-      const rimLightLeft = new THREE.PointLight(0x7ac0ff, 28, 100);
+      const rimLightLeft = new THREE.PointLight(0x58c4ff, 110, 110, 1.7);
       rimLightLeft.position.set(-28, 14, 12);
       this.scene.add(rimLightLeft);
 
-      const rimLightRight = new THREE.PointLight(0xfff2e0, 20, 100);
+      const rimLightRight = new THREE.PointLight(0xffdfc4, 85, 110, 1.7);
       rimLightRight.position.set(28, -6, 16);
       this.scene.add(rimLightRight);
 
-      const chamberGlowLight = new THREE.PointLight(0x8be2ff, 12, 24);
+      const chamberGlowLight = new THREE.PointLight(0x6ee7ff, 38, 32, 1.7);
       chamberGlowLight.position.set(0, 0, 0.5);
       this.scene.add(chamberGlowLight);
 
@@ -396,6 +403,10 @@ export class BiomboEngineService {
     const introZ = Math.cos(currentAngle) * currentRadius;
     const introY = this.baseCameraPosition.y - 1.4 * (1 - eased);
 
+    if (Math.abs(this.camera.fov - this.overviewFov) > 0.01) {
+      this.camera.fov = this.overviewFov;
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.position.set(introX, introY, introZ);
     this.currentCameraTarget.copy(this.baseCameraTarget);
     this.camera.lookAt(this.currentCameraTarget);
@@ -519,16 +530,16 @@ export class BiomboEngineService {
     const envMap = this.getEnvMap();
 
     const backWallMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0xf5f6f8,
-      roughness: 0.26,
-      metalness: 0.08,
+      color: 0x1a1d24,
+      roughness: 0.32,
+      metalness: 0.18,
       roughnessMap: this.satinRoughnessMap ?? null,
       bumpMap: this.satinBumpMap ?? null,
       bumpScale: 0.004,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.2,
+      clearcoat: 0.32,
+      clearcoatRoughness: 0.22,
       envMap,
-      envMapIntensity: 1.05,
+      envMapIntensity: 0.95,
     });
 
     const chuteRailsMaterial = new THREE.MeshPhysicalMaterial({
@@ -541,7 +552,7 @@ export class BiomboEngineService {
       clearcoat: 0.35,
       clearcoatRoughness: 0.16,
       envMap,
-      envMapIntensity: 1.45,
+      envMapIntensity: 1.35,
     });
 
     const chuteGlassMaterial = new THREE.MeshPhysicalMaterial({
@@ -558,7 +569,7 @@ export class BiomboEngineService {
       side: THREE.DoubleSide,
       depthWrite: false,
       envMap,
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.3,
     });
 
     const chromeMaterial = new THREE.MeshPhysicalMaterial({
@@ -568,7 +579,7 @@ export class BiomboEngineService {
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
       envMap,
-      envMapIntensity: 1.75,
+      envMapIntensity: 1.65,
     });
 
     const collectorMaterial = new THREE.MeshPhysicalMaterial({
@@ -578,7 +589,7 @@ export class BiomboEngineService {
       clearcoat: 0.45,
       clearcoatRoughness: 0.2,
       envMap,
-      envMapIntensity: 1.15,
+      envMapIntensity: 1.1,
     });
 
     const railGlassMaterial = new THREE.MeshPhysicalMaterial({
@@ -595,7 +606,7 @@ export class BiomboEngineService {
       side: THREE.DoubleSide,
       depthWrite: false,
       envMap,
-      envMapIntensity: 1.65,
+      envMapIntensity: 1.55,
     });
 
     const railBedMaterial = new THREE.MeshPhysicalMaterial({
@@ -608,13 +619,13 @@ export class BiomboEngineService {
       clearcoat: 0.25,
       clearcoatRoughness: 0.2,
       envMap,
-      envMapIntensity: 1.15,
+      envMapIntensity: 1.1,
     });
 
     const railNeonStripMaterial = new THREE.MeshStandardMaterial({
-      color: 0x00f0ff,
-      emissive: 0x00d2ff,
-      emissiveIntensity: 3.4,
+      color: 0x00e5ff,
+      emissive: 0x00c8ff,
+      emissiveIntensity: 2.4,
       roughness: 0.12,
       metalness: 0.1,
     });
@@ -676,15 +687,15 @@ export class BiomboEngineService {
         } else if (name === 'Base') {
           object.material = new THREE.MeshPhysicalMaterial({
             color,
-            metalness: 0.28,
-            roughness: 0.26,
+            metalness: 0.24,
+            roughness: 0.28,
             roughnessMap: this.satinRoughnessMap ?? null,
             bumpMap: this.satinBumpMap ?? null,
             bumpScale: 0.005,
-            clearcoat: 0.48,
-            clearcoatRoughness: 0.18,
+            clearcoat: 0.52,
+            clearcoatRoughness: 0.16,
             envMap,
-            envMapIntensity: 1.15,
+            envMapIntensity: 0.95,
           });
         } else {
           object.material = Array.isArray(object.material)
@@ -732,9 +743,9 @@ export class BiomboEngineService {
     const scale = 0.92 / 0.079;
 
     const neonRingMaterial = new THREE.MeshStandardMaterial({
-      color: 0x00f0ff,
-      emissive: 0x00d2ff,
-      emissiveIntensity: 3.4,
+      color: 0x00e5ff,
+      emissive: 0x00c8ff,
+      emissiveIntensity: 2.6,
       roughness: 0.12,
       metalness: 0.1,
     });
@@ -742,7 +753,7 @@ export class BiomboEngineService {
     const paddleMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x454e5c,
       emissive: 0x061b24,
-      emissiveIntensity: 0.28,
+      emissiveIntensity: 0.25,
       metalness: 0.92,
       roughness: 0.18,
       roughnessMap: this.brushedMetalMap ?? null,
@@ -751,7 +762,7 @@ export class BiomboEngineService {
       clearcoat: 0.4,
       clearcoatRoughness: 0.14,
       envMap,
-      envMapIntensity: 1.65,
+      envMapIntensity: 1.5,
     });
 
     const chromeMaterial = new THREE.MeshPhysicalMaterial({
@@ -761,7 +772,7 @@ export class BiomboEngineService {
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
       envMap,
-      envMapIntensity: 1.75,
+      envMapIntensity: 1.65,
     });
 
     const paddleTemplate = this.findModelObject(lotteryScene, 'Paddle')
@@ -888,7 +899,7 @@ export class BiomboEngineService {
       const previousTexture = this.backgroundTexture;
       this.backgroundTexture = texture;
       const envTexture = this.buildEnvironmentTexture(texture);
-      this.scene.background = this.backdropRoot ? new THREE.Color(0x05070a) : texture;
+      this.scene.background = this.backdropRoot ? new THREE.Color(0x06080c) : texture;
       this.scene.environment = envTexture;
 
       this.scene.traverse((obj) => {
@@ -981,6 +992,9 @@ export class BiomboEngineService {
       'Wall Light.003',
     ];
     const backdropLogoNames = new Set(['Curve.001', 'Curve.002', 'Curve.003', 'Curve.004', 'Curve.027']);
+    const floorPartNames = new Set(['Plano', 'Plane', 'Plane.031']);
+    const hsl = { h: 0, s: 0, l: 0 };
+    const coolFloorTint = new THREE.Color(0x96a4b4);
     const backdrop = new THREE.Group();
     backdrop.name = 'biombo-backdrop';
     backdrop.rotation.y = -Math.PI / 2;
@@ -1003,6 +1017,11 @@ export class BiomboEngineService {
         part.visible = false;
         backdropLogoParts.set(name, part);
       }
+      const isLogoPart = backdropLogoNames.has(name);
+      const isLightFrame = name === 'light frame';
+      const isWallLight = name.startsWith('Wall Light');
+      const isFloorPart = floorPartNames.has(name);
+
       part.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) {
           return;
@@ -1015,10 +1034,59 @@ export class BiomboEngineService {
           if (mat instanceof THREE.MeshStandardMaterial) {
             const clone = mat.clone();
             clone.envMap = envMap;
-            clone.envMapIntensity = 0.72;
-            clone.color.multiplyScalar(0.45);
-            clone.roughness = Math.min(0.45, Math.max(0.18, clone.roughness * 0.85));
-            clone.metalness = Math.min(0.35, clone.metalness);
+
+            if (isLogoPart) {
+              clone.color.setHex(0xc4cdd8);
+              clone.roughness = 0.28;
+              clone.metalness = 0.68;
+              clone.envMapIntensity = 0.92;
+            } else if (isLightFrame) {
+              clone.color.setHex(0xe8bdf2);
+              clone.emissive.setHex(0xc97ee3);
+              clone.emissiveIntensity = 1.45;
+              clone.roughness = 0.26;
+              clone.metalness = 0.08;
+              clone.envMapIntensity = 0.5;
+            } else if (isWallLight) {
+              clone.color.getHSL(hsl);
+              if (hsl.l > 0.55 || clone.emissive.getHex() !== 0) {
+                clone.color.setHex(0xffe7ba);
+                clone.emissive.setHex(0xffd28a);
+                clone.emissiveIntensity = 1.6;
+              } else {
+                clone.color.setHex(0x1f2329);
+                clone.roughness = 0.32;
+                clone.metalness = 0.72;
+              }
+              clone.envMapIntensity = 0.55;
+            } else if (isFloorPart) {
+              clone.color.multiplyScalar(0.36).multiply(coolFloorTint);
+              clone.roughness = Math.min(0.42, Math.max(0.32, clone.roughness));
+              clone.metalness = 0.08;
+              clone.envMapIntensity = 0.52;
+            } else {
+              clone.color.getHSL(hsl);
+              if (clone.emissive.getHex() !== 0) {
+                clone.emissiveIntensity = Math.max(clone.emissiveIntensity, 1.15);
+              }
+              if (hsl.s > 0.16) {
+                clone.color.multiplyScalar(0.84);
+                clone.roughness = Math.min(0.48, Math.max(0.28, clone.roughness));
+                clone.metalness = Math.min(0.25, clone.metalness);
+                clone.envMapIntensity = 0.62;
+              } else if (hsl.l > 0.62) {
+                clone.color.multiplyScalar(0.76);
+                clone.roughness = Math.min(0.48, Math.max(0.3, clone.roughness));
+                clone.metalness = Math.min(0.2, clone.metalness);
+                clone.envMapIntensity = 0.56;
+              } else {
+                clone.color.multiplyScalar(0.42);
+                clone.roughness = Math.min(0.56, Math.max(0.34, clone.roughness));
+                clone.metalness = Math.min(0.28, clone.metalness);
+                clone.envMapIntensity = 0.48;
+              }
+            }
+
             if (clone.map) {
               clone.map.anisotropy = maxAnisotropy;
             }
@@ -1083,16 +1151,16 @@ export class BiomboEngineService {
     const height = 12.1;
     const startAngle = Math.PI;
     const wallMaterial = new THREE.MeshStandardMaterial({
-      color: 0x424749,
-      emissive: 0x050607,
-      emissiveIntensity: 0.12,
-      roughness: 0.88,
-      metalness: 0.04,
+      color: 0x383d44,
+      emissive: 0x040507,
+      emissiveIntensity: 0.08,
+      roughness: 0.84,
+      metalness: 0.06,
       roughnessMap: this.satinRoughnessMap ?? null,
       bumpMap: this.satinBumpMap ?? null,
       bumpScale: 0.008,
       envMap: this.getEnvMap(),
-      envMapIntensity: 0.45,
+      envMapIntensity: 0.35,
       side: THREE.BackSide,
     });
     const wallMesh = new THREE.Mesh(
@@ -1105,11 +1173,11 @@ export class BiomboEngineService {
     wall.add(wallMesh);
 
     const seamMaterial = new THREE.MeshStandardMaterial({
-      color: 0x6c7072,
-      roughness: 0.82,
-      metalness: 0.08,
+      color: 0x525860,
+      roughness: 0.72,
+      metalness: 0.12,
       envMap: this.getEnvMap(),
-      envMapIntensity: 0.5,
+      envMapIntensity: 0.4,
     });
     for (let index = 1; index < 12; index++) {
       const angle = startAngle + (Math.PI * index) / 12;
@@ -1128,12 +1196,15 @@ export class BiomboEngineService {
     }
 
     const wallLighting = [
-      { color: 0x91d995, position: [-13, 6.5, 9] },
-      { color: 0x8fbde6, position: [-17, 7, 0] },
-      { color: 0xd48ebf, position: [-13, 6.5, -9] },
+      { color: 0x56e390, position: [-15.5, 5.2, 10.5], intensity: 170, distance: 68 },
+      { color: 0x4ea3ff, position: [-16.8, 5.8, 2.5], intensity: 190, distance: 72 },
+      { color: 0xd966d0, position: [-16.0, 5.2, -7.5], intensity: 175, distance: 68 },
+      { color: 0x62e89a, position: [-5.0, 2.5, 13.5], intensity: 85, distance: 45 },
+      { color: 0xe87ae0, position: [-5.0, 2.5, -13.5], intensity: 85, distance: 45 },
+      { color: 0xffdfb8, position: [-2.0, 10.2, 0], intensity: 110, distance: 65 },
     ] as const;
-    for (const { color, position } of wallLighting) {
-      const light = new THREE.PointLight(color, 34, 30);
+    for (const { color, position, intensity, distance } of wallLighting) {
+      const light = new THREE.PointLight(color, intensity, distance, 1.7);
       light.position.set(position[0], position[1], position[2]);
       wall.add(light);
     }
@@ -1344,6 +1415,10 @@ export class BiomboEngineService {
       velocity: new THREE.Vector3(),
       phase: this.agitationBallStates[index]?.phase ?? index * 0.71,
       radius: this.agitationBallStates[index]?.radius ?? 0.92,
+      isDropping: false,
+      dropDelay: 0,
+      isSleeping: false,
+      sleepFrames: 0,
     }));
 
     this.stageBallsInChutes(root, agitationBalls, rigStates, ballGroup);
@@ -1447,6 +1522,10 @@ export class BiomboEngineService {
       velocity: new THREE.Vector3(),
       phase: this.agitationBallStates[index]?.phase ?? index * 0.71,
       radius: this.agitationBallStates[index]?.radius ?? 0.92,
+      isDropping: false,
+      dropDelay: 0,
+      isSleeping: false,
+      sleepFrames: 0,
     }));
 
     this.stageBallsInChutes(root, agitationBalls, rigStates, ballGroup);
@@ -1550,6 +1629,10 @@ export class BiomboEngineService {
       velocity: new THREE.Vector3(),
       phase: this.agitationBallStates[index]?.phase ?? index * 0.71,
       radius: this.agitationBallStates[index]?.radius ?? 0.92,
+      isDropping: false,
+      dropDelay: 0,
+      isSleeping: false,
+      sleepFrames: 0,
     }));
 
     this.stageBallsInChutes(root, agitationBalls, rigStates, ballGroup);
@@ -1749,29 +1832,31 @@ export class BiomboEngineService {
       this.quaternaryRig.root.scale.setScalar(scale);
       this.quaternaryRig.root.position.set(frontHorizontalSeparation, -verticalSeparation + biomboElevation, depthSeparation);
 
-      this.baseCameraPosition.set(0, 0, portrait ? 54 : 48);
+      this.baseCameraPosition.set(0, portrait ? 6.5 : 6.5, portrait ? 58 : 48);
+      this.baseCameraTarget.set(0, portrait ? 3.0 : 4.5, 0);
       targetFloorY = -verticalSeparation + biomboElevation - floorClearance * scale;
     } else if (this.tertiaryRig) {
-      const scale = portrait ? 0.34 : 0.42;
-      const separation = portrait ? 15.5 : 17.5;
+      const scale = portrait ? 0.32 : 0.4;
+      const separation = portrait ? 15.0 : 16.5;
       this.machineRoot.scale.setScalar(scale);
       this.machineRoot.position.set(portrait ? 0 : -separation, (portrait ? separation : 0) + biomboElevation, 0);
       this.secondaryRig?.root.scale.setScalar(scale);
       this.secondaryRig?.root.position.set(0, biomboElevation, 0);
       this.tertiaryRig.root.scale.setScalar(scale);
       this.tertiaryRig.root.position.set(portrait ? 0 : separation, (portrait ? -separation : 0) + biomboElevation, 0);
-      this.baseCameraPosition.set(0, 0, portrait ? 50 : 46);
+      this.baseCameraPosition.set(0, portrait ? 6.5 : 7.0, portrait ? 54 : 48);
+      this.baseCameraTarget.set(0, portrait ? 3.0 : 4.8, 0);
 
       const lowestY = (portrait ? -separation : 0) + biomboElevation;
       targetFloorY = lowestY + 2 - floorClearance * scale;
     } else if (this.secondaryRig) {
-      const scale = portrait ? 0.38 : 0.52;
+      const scale = portrait ? 0.36 : 0.48;
 
-      const biombo1_X = portrait ? 0 : -13.5;
-      const biombo1_Y = (portrait ? 12.0 : 0.0) + biomboElevation;
+      const biombo1_X = portrait ? 0 : -12.5;
+      const biombo1_Y = (portrait ? 11.5 : 0.0) + biomboElevation;
 
-      const biombo2_X = portrait ? 0 : 13.5;
-      const biombo2_Y = (portrait ? -12.0 : 0.0) + biomboElevation;
+      const biombo2_X = portrait ? 0 : 12.5;
+      const biombo2_Y = (portrait ? -11.5 : 0.0) + biomboElevation;
 
       this.machineRoot.scale.setScalar(scale);
       this.machineRoot.position.set(biombo1_X, biombo1_Y, 0);
@@ -1779,19 +1864,21 @@ export class BiomboEngineService {
       this.secondaryRig.root.scale.setScalar(scale);
       this.secondaryRig.root.position.set(biombo2_X, biombo2_Y, 0);
 
-      this.baseCameraPosition.set(0, 0, portrait ? 48 : 44);
+      this.baseCameraPosition.set(0, portrait ? 6.0 : 6.0, portrait ? 52 : 44);
+      this.baseCameraTarget.set(0, portrait ? 3.0 : 4.0, 0);
 
-      const lowestY = (portrait ? -12.0 : 0.0) + biomboElevation;
+      const lowestY = (portrait ? -11.5 : 0.0) + biomboElevation;
       targetFloorY = lowestY - floorClearance * scale;
     } else {
-      const scale = portrait ? 0.9 : 0.68;
+      const scale = portrait ? 0.56 : 0.52;
       this.machineRoot.scale.setScalar(scale);
       this.machineRoot.position.set(0, biomboElevation, 0);
-      this.baseCameraPosition.set(0, 0, portrait ? 80 : 60);
+      this.baseCameraPosition.set(0, portrait ? 6.5 : 5.5, portrait ? 64 : 44);
+      this.baseCameraTarget.set(0, portrait ? 3.0 : 3.5, 0);
       targetFloorY = biomboElevation - floorClearance * scale;
     }
 
-    this.baseCameraTarget.set(0, 0, 0);
+    this.camera.fov = this.overviewFov;
     this.camera.position.copy(this.baseCameraPosition);
     this.currentCameraTarget.copy(this.baseCameraTarget);
     this.camera.lookAt(this.currentCameraTarget);
@@ -1809,6 +1896,20 @@ export class BiomboEngineService {
       root.position.y += 2 / root.scale.y;
       this.alignLotteryTableToBiombo(root);
       root.updateMatrixWorld(true);
+    }
+
+    const getTableBaseMinY = (root: THREE.Group | undefined): number | null => {
+      const tableBase = root?.getObjectByName('biombo-table-asset')?.getObjectByName('Base');
+      if (!tableBase) {
+        return null;
+      }
+      const minY = new THREE.Box3().setFromObject(tableBase).min.y;
+      return Number.isFinite(minY) ? minY : null;
+    };
+
+    const tableMinYs = activeRoots.map(getTableBaseMinY).filter((y): y is number => y !== null);
+    if (tableMinYs.length > 0) {
+      targetFloorY = Math.min(...tableMinYs);
     }
 
     if (this.state() === 'IDLE') {
@@ -1846,13 +1947,16 @@ export class BiomboEngineService {
     }
 
     if (this.quaternaryRig && this.tertiaryRig && this.secondaryRig) {
-      const scale = portrait ? 0.26 : 0.3;
-      const verticalSeparation = portrait ? 5.5 : 4.0;
       const depthSeparation = portrait ? 9 : 12;
-
-      const frontBaseY = -verticalSeparation + biomboElevation - floorClearance * scale;
-      const backBaseY = verticalSeparation + biomboElevation - floorClearance * scale;
-      const podiumHeight = backBaseY - frontBaseY;
+      const frontBaseY = Math.min(
+        getTableBaseMinY(this.tertiaryRig.root) ?? targetFloorY,
+        getTableBaseMinY(this.quaternaryRig.root) ?? targetFloorY,
+      );
+      const backBaseY = Math.min(
+        getTableBaseMinY(this.machineRoot) ?? frontBaseY,
+        getTableBaseMinY(this.secondaryRig.root) ?? frontBaseY,
+      );
+      const podiumHeight = Math.max(0.2, backBaseY - frontBaseY);
 
       this.updateStagePodium(frontBaseY, podiumHeight, depthSeparation);
     } else {
@@ -1897,7 +2001,7 @@ export class BiomboEngineService {
       clearcoat: 0.25,
       clearcoatRoughness: 0.28,
       envMap,
-      envMapIntensity: 0.95,
+      envMapIntensity: 0.85,
     });
 
     const goldMaterial = new THREE.MeshPhysicalMaterial({
@@ -1907,7 +2011,7 @@ export class BiomboEngineService {
       clearcoat: 0.85,
       clearcoatRoughness: 0.08,
       envMap,
-      envMapIntensity: 1.45,
+      envMapIntensity: 1.35,
     });
 
     const baseGeo = new THREE.BoxGeometry(podiumWidth, podiumHeight, podiumDepth);
@@ -2031,6 +2135,8 @@ export class BiomboEngineService {
         ballStates[index].velocity.set(0, 0, 0);
         ballStates[index].isDropping = false;
         ballStates[index].dropDelay = 0;
+        ballStates[index].isSleeping = false;
+        ballStates[index].sleepFrames = 0;
       }
     }
   }
@@ -2043,6 +2149,8 @@ export class BiomboEngineService {
       const delay = row * 0.14 + (col % 2 === 0 ? 0.02 : 0.06) + Math.random() * 0.03;
       ballState.isDropping = true;
       ballState.dropDelay = delay;
+      ballState.isSleeping = false;
+      ballState.sleepFrames = 0;
       ballState.velocity.set(0, -18.0, 0);
     });
   }
@@ -2083,7 +2191,7 @@ export class BiomboEngineService {
       side: THREE.FrontSide,
       depthWrite: false,
       envMap,
-      envMapIntensity: 2.2,
+      envMapIntensity: 1.85,
     });
 
     const frontGlassMaterial = new THREE.MeshPhysicalMaterial({
@@ -2100,7 +2208,7 @@ export class BiomboEngineService {
       side: THREE.FrontSide,
       depthWrite: false,
       envMap,
-      envMapIntensity: 1.65,
+      envMapIntensity: 1.45,
     });
 
     const frontRimMaterial = new THREE.MeshPhysicalMaterial({
@@ -2117,7 +2225,7 @@ export class BiomboEngineService {
       side: THREE.FrontSide,
       depthWrite: false,
       envMap,
-      envMapIntensity: 2.35,
+      envMapIntensity: 1.95,
     });
 
     let glassBodyClone: THREE.Object3D | undefined;
@@ -2222,6 +2330,8 @@ export class BiomboEngineService {
         radius: ballRadius,
         isDropping: false,
         dropDelay: 0,
+        isSleeping: false,
+        sleepFrames: 0,
       });
     }
   }
@@ -2250,7 +2360,7 @@ export class BiomboEngineService {
       clearcoatRoughness: 0.01,
       reflectivity: 1.0,
       envMap: this.getEnvMap(),
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.2,
     });
   }
 
@@ -2305,15 +2415,40 @@ export class BiomboEngineService {
     const paddleBaseAngle = this.chamberMetrics.paddleBaseAngle;
     const paddleAngle = mechanismGroup ? mechanismGroup.rotation.z : 0;
     const omega = spinSpeed / Math.max(deltaSeconds, 0.001);
+    const paddleMinZ = this.chamberMetrics.paddleMinZ;
+    const paddleMaxZ = this.chamberMetrics.paddleMaxZ;
+    const frontWallBaseZ = this.chamberMetrics.frontZ;
+    const backWallBaseZ = this.chamberMetrics.backZ;
 
-    ballStates.forEach((ballState) => {
+    const bladeCos = [0, 0, 0];
+    const bladeSin = [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+      const bladeTheta = paddleAngle + paddleBaseAngle + k * ((2 * Math.PI) / 3);
+      bladeCos[k] = Math.cos(bladeTheta);
+      bladeSin[k] = Math.sin(bladeTheta);
+    }
+
+    for (let i = 0; i < ballStates.length; i++) {
+      const ballState = ballStates[i];
       const ball = ballState.mesh;
       const velocity = ballState.velocity;
+
+      if (isRoundActive) {
+        ballState.isSleeping = false;
+        ballState.sleepFrames = 0;
+      } else {
+        ballState.startX = ball.position.x;
+        ballState.startY = ball.position.y;
+        ballState.startZ = ball.position.z;
+        if (ballState.isSleeping) {
+          continue;
+        }
+      }
 
       if (ballState.isDropping) {
         if (ballState.dropDelay && ballState.dropDelay > 0) {
           ballState.dropDelay -= deltaSeconds;
-          return;
+          continue;
         }
 
         const chuteExitY = typeof ball.userData['chuteExitY'] === 'number'
@@ -2333,7 +2468,7 @@ export class BiomboEngineService {
         if (ball.position.y < -2.0) {
           ballState.isDropping = false;
         }
-        return;
+        continue;
       }
 
       velocity.y -= (isRoundActive ? 140.0 : 110.0) * deltaSeconds;
@@ -2342,19 +2477,18 @@ export class BiomboEngineService {
       const by = ball.position.y;
       const bz = ball.position.z;
       const ballDist = Math.sqrt(bx * bx + by * by);
-      const paddleMinZ = this.chamberMetrics.paddleMinZ - ballState.radius * 0.9;
-      const paddleMaxZ = this.chamberMetrics.paddleMaxZ + ballState.radius * 0.9;
+      const ballPaddleMinZ = paddleMinZ - ballState.radius * 0.9;
+      const ballPaddleMaxZ = paddleMaxZ + ballState.radius * 0.9;
 
       if (
         ballDist > 0.6 &&
         ballDist < paddleRadius + ballState.radius &&
-        bz >= paddleMinZ &&
-        bz <= paddleMaxZ
+        bz >= ballPaddleMinZ &&
+        bz <= ballPaddleMaxZ
       ) {
         for (let k = 0; k < 3; k++) {
-          const bladeTheta = paddleAngle + paddleBaseAngle + k * ((2 * Math.PI) / 3);
-          const cosT = Math.cos(bladeTheta);
-          const sinT = Math.sin(bladeTheta);
+          const cosT = bladeCos[k];
+          const sinT = bladeSin[k];
           const dRadial = bx * cosT + by * sinT;
 
           if (dRadial > 0.6 && dRadial <= paddleRadius + ballState.radius * 0.35) {
@@ -2362,41 +2496,58 @@ export class BiomboEngineService {
             const ny = -cosT;
             const dPerp = bx * nx + by * ny;
 
-            const isScoopZone = dRadial > paddleRadius * 0.72;
-            const collisionThreshold = ballState.radius + (isScoopZone ? 0.85 : 0.35);
+            if (isRoundActive) {
+              const isScoopZone = dRadial > paddleRadius * 0.72;
+              const collisionThreshold = ballState.radius + (isScoopZone ? 0.85 : 0.35);
 
-            if (dPerp > -0.45 && dPerp < collisionThreshold) {
-              const bladeLinearSpeed = omega * dRadial;
-              const bladeVx = nx * bladeLinearSpeed;
-              const bladeVy = ny * bladeLinearSpeed;
+              if (dPerp > -0.45 && dPerp < collisionThreshold) {
+                const bladeLinearSpeed = omega * dRadial;
+                const bladeVx = nx * bladeLinearSpeed;
+                const bladeVy = ny * bladeLinearSpeed;
 
-              const relVx = bladeVx - velocity.x;
-              const relVy = bladeVy - velocity.y;
-              const impactDot = relVx * nx + relVy * ny;
+                const relVx = bladeVx - velocity.x;
+                const relVy = bladeVy - velocity.y;
+                const impactDot = relVx * nx + relVy * ny;
 
-              if (dPerp < ballState.radius * 0.85) {
-                const pushOut = ballState.radius * 0.85 - dPerp;
-                ball.position.x += nx * pushOut;
-                ball.position.y += ny * pushOut;
-              }
-
-              if (impactDot > 0) {
-                const bounce = isShuffling ? 1.35 : (isPicking ? 1.1 : 0.6);
-                const impulse = Math.max(impactDot, isShuffling ? 15.0 : 5.0) * bounce;
-
-                velocity.x += nx * impulse;
-                velocity.y += ny * impulse;
-
-                if (dRadial > paddleRadius * 0.58 && ball.position.y < -sphereRadius * 0.22) {
-                  const scoopLoft = isShuffling ? 26.0 : 12.0;
-                  velocity.y += scoopLoft;
-                  velocity.x -= cosT * (isShuffling ? 6.0 : 2.5);
-                  velocity.z += (Math.random() - 0.5) * (isShuffling ? 18.0 : 8.0);
+                if (dPerp < ballState.radius * 0.85) {
+                  const pushOut = ballState.radius * 0.85 - dPerp;
+                  ball.position.x += nx * pushOut;
+                  ball.position.y += ny * pushOut;
                 }
 
-                ball.rotation.x += (Math.random() - 0.5) * 3.0;
-                ball.rotation.y += (Math.random() - 0.5) * 3.0;
-                ball.rotation.z -= spinSpeed * 5.0;
+                if (impactDot > 0) {
+                  const bounce = isShuffling ? 1.35 : 1.1;
+                  const impulse = Math.max(impactDot, isShuffling ? 15.0 : 5.0) * bounce;
+
+                  velocity.x += nx * impulse;
+                  velocity.y += ny * impulse;
+
+                  if (dRadial > paddleRadius * 0.58 && ball.position.y < -sphereRadius * 0.22) {
+                    const scoopLoft = isShuffling ? 26.0 : 12.0;
+                    velocity.y += scoopLoft;
+                    velocity.x -= cosT * (isShuffling ? 6.0 : 2.5);
+                    velocity.z += (Math.random() - 0.5) * (isShuffling ? 18.0 : 8.0);
+                  }
+
+                  ball.rotation.x += (Math.random() - 0.5) * 3.0;
+                  ball.rotation.y += (Math.random() - 0.5) * 3.0;
+                  ball.rotation.z -= spinSpeed * 5.0;
+                }
+              }
+            } else {
+              const collisionThreshold = ballState.radius + 0.12;
+              if (dPerp > -0.45 && dPerp < collisionThreshold) {
+                if (dPerp < ballState.radius * 0.85) {
+                  const pushOut = ballState.radius * 0.85 - dPerp;
+                  ball.position.x += nx * pushOut;
+                  ball.position.y += ny * pushOut;
+                }
+
+                const impactDot = -(velocity.x * nx + velocity.y * ny);
+                if (impactDot > 0) {
+                  velocity.x += nx * impactDot;
+                  velocity.y += ny * impactDot;
+                }
               }
             }
           }
@@ -2404,105 +2555,214 @@ export class BiomboEngineService {
       }
 
       if (ball.position.y < -sphereRadius * 0.45) {
-        velocity.z += (paddleCenterZ - ball.position.z) * (isRoundActive ? 10.0 : 22.0) * deltaSeconds;
+        velocity.z += (paddleCenterZ - ball.position.z) * (isRoundActive ? 10.0 : 16.0) * deltaSeconds;
       }
 
-      const dragFactor = isRoundActive ? 0.990 : 0.95;
-      velocity.x *= Math.pow(dragFactor, deltaSeconds * 60);
-      velocity.z *= Math.pow(dragFactor, deltaSeconds * 60);
-      velocity.y *= Math.pow(dragFactor, deltaSeconds * 60);
+      const dragFactor = isRoundActive ? 0.990 : 0.88;
+      const damp = Math.pow(dragFactor, deltaSeconds * 60);
+      velocity.x *= damp;
+      velocity.y *= damp;
+      velocity.z *= damp;
 
       const maxSpeed = isShuffling ? 52.0 : 28.0;
       if (velocity.lengthSq() > maxSpeed * maxSpeed) {
         velocity.setLength(maxSpeed);
       }
 
-      if (!isRoundActive && ball.position.y < -sphereRadius * 0.65) {
-        velocity.multiplyScalar(Math.pow(0.5, deltaSeconds * 60));
-        if (velocity.lengthSq() < 0.15) {
-          velocity.set(0, 0, 0);
-        }
-      }
-
       ball.position.addScaledVector(velocity, deltaSeconds);
 
-      ball.rotation.x += velocity.z * deltaSeconds * 1.2;
-      ball.rotation.z -= velocity.x * deltaSeconds * 1.2;
-      ball.rotation.y += (velocity.x + velocity.z) * deltaSeconds * 0.3;
+      if (isRoundActive) {
+        ball.rotation.x += velocity.z * deltaSeconds * 1.2;
+        ball.rotation.z -= velocity.x * deltaSeconds * 1.2;
+        ball.rotation.y += (velocity.x + velocity.z) * deltaSeconds * 0.3;
+      }
 
-      const currentDistance = ball.position.length();
       const maxAllowedDistance = sphereRadius - ballState.radius;
+      const distSq = ball.position.lengthSq();
+      if (distSq > maxAllowedDistance * maxAllowedDistance && distSq > 0.0001) {
+        const dist = Math.sqrt(distSq);
+        const nx = ball.position.x / dist;
+        const ny = ball.position.y / dist;
+        const nz = ball.position.z / dist;
+        ball.position.set(nx * maxAllowedDistance, ny * maxAllowedDistance, nz * maxAllowedDistance);
 
-      if (currentDistance > maxAllowedDistance) {
-        const normal = ball.position.clone().normalize();
-        ball.position.copy(normal.clone().multiplyScalar(maxAllowedDistance));
-        const dot = velocity.dot(normal);
-
+        const dot = velocity.x * nx + velocity.y * ny + velocity.z * nz;
         if (dot > 0) {
-          const wallBounce = isShuffling ? 0.8 : 0.5;
-          velocity.sub(normal.multiplyScalar((1 + wallBounce) * dot));
-          velocity.x += (Math.random() - 0.5) * 1.5;
-          velocity.z += (Math.random() - 0.5) * 1.5;
+          const wallBounce = isShuffling ? 0.8 : (isPicking ? 0.5 : 0.0);
+          const factor = (1 + wallBounce) * dot;
+          velocity.x -= nx * factor;
+          velocity.y -= ny * factor;
+          velocity.z -= nz * factor;
+          if (isRoundActive) {
+            velocity.x += (Math.random() - 0.5) * 1.5;
+            velocity.z += (Math.random() - 0.5) * 1.5;
+          }
         }
       }
 
-      const frontWallZ = this.chamberMetrics.frontZ - ballState.radius;
-      const backWallZ = this.chamberMetrics.backZ + ballState.radius;
+      const frontWallZ = frontWallBaseZ - ballState.radius;
+      const backWallZ = backWallBaseZ + ballState.radius;
       if (ball.position.z > frontWallZ) {
         ball.position.z = frontWallZ;
         if (velocity.z > 0) {
-          velocity.z *= -(isShuffling ? 0.75 : 0.45);
+          velocity.z *= -(isShuffling ? 0.75 : (isPicking ? 0.45 : 0.0));
         }
       } else if (ball.position.z < backWallZ) {
         ball.position.z = backWallZ;
         if (velocity.z < 0) {
-          velocity.z *= -(isShuffling ? 0.75 : 0.45);
+          velocity.z *= -(isShuffling ? 0.75 : (isPicking ? 0.45 : 0.0));
         }
       }
-    });
+    }
 
-    for (let i = 0; i < ballStates.length; i++) {
-      for (let j = i + 1; j < ballStates.length; j++) {
-        const bi = ballStates[i].mesh.position;
-        const bj = ballStates[j].mesh.position;
-        const dx = bj.x - bi.x;
-        const dy = bj.y - bi.y;
-        const dz = bj.z - bi.z;
-        const distSq = dx * dx + dy * dy + dz * dz;
-        const minDist = ballStates[i].radius + ballStates[j].radius;
+    const solverPasses = isRoundActive ? 1 : 3;
+    for (let pass = 0; pass < solverPasses; pass++) {
+      for (let i = 0; i < ballStates.length; i++) {
+        const stateI = ballStates[i];
+        if (stateI.isDropping && (stateI.dropDelay ?? 0) > 0) {
+          continue;
+        }
+        const bi = stateI.mesh.position;
 
-        if (distSq < minDist * minDist && distSq > 0.0001) {
-          const dist = Math.sqrt(distSq);
-          const nx = dx / dist;
-          const ny = dy / dist;
-          const nz = dz / dist;
-          const overlap = (minDist - dist) * 0.5;
-
-          bi.x -= nx * overlap;
-          bi.y -= ny * overlap;
-          bi.z -= nz * overlap;
-
-          bj.x += nx * overlap;
-          bj.y += ny * overlap;
-          bj.z += nz * overlap;
-
-          const relVx = ballStates[i].velocity.x - ballStates[j].velocity.x;
-          const relVy = ballStates[i].velocity.y - ballStates[j].velocity.y;
-          const relVz = ballStates[i].velocity.z - ballStates[j].velocity.z;
-          const normalVel = relVx * nx + relVy * ny + relVz * nz;
-
-          if (normalVel > 0) {
-            const restitution = isShuffling ? 0.88 : 0.6;
-            const impulse = normalVel * restitution;
-
-            ballStates[i].velocity.x -= nx * impulse;
-            ballStates[i].velocity.y -= ny * impulse;
-            ballStates[i].velocity.z -= nz * impulse;
-
-            ballStates[j].velocity.x += nx * impulse;
-            ballStates[j].velocity.y += ny * impulse;
-            ballStates[j].velocity.z += nz * impulse;
+        for (let j = i + 1; j < ballStates.length; j++) {
+          const stateJ = ballStates[j];
+          if (stateJ.isDropping && (stateJ.dropDelay ?? 0) > 0) {
+            continue;
           }
+          if (!isRoundActive && stateI.isSleeping && stateJ.isSleeping) {
+            continue;
+          }
+
+          const bj = stateJ.mesh.position;
+          const dx = bj.x - bi.x;
+          const dy = bj.y - bi.y;
+          const dz = bj.z - bi.z;
+          const distSq = dx * dx + dy * dy + dz * dz;
+          const minDist = stateI.radius + stateJ.radius;
+
+          if (distSq < minDist * minDist && distSq > 0.0001) {
+            const dist = Math.sqrt(distSq);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const nz = dz / dist;
+            const overlap = minDist - dist;
+
+            const relVx = stateI.velocity.x - stateJ.velocity.x;
+            const relVy = stateI.velocity.y - stateJ.velocity.y;
+            const relVz = stateI.velocity.z - stateJ.velocity.z;
+            const normalVel = relVx * nx + relVy * ny + relVz * nz;
+
+            if (!isRoundActive) {
+              if (stateI.isSleeping && normalVel > 2.5) {
+                stateI.isSleeping = false;
+                stateI.sleepFrames = 0;
+              }
+              if (stateJ.isSleeping && normalVel > 2.5) {
+                stateJ.isSleeping = false;
+                stateJ.sleepFrames = 0;
+              }
+
+              if (stateI.isSleeping && !stateJ.isSleeping) {
+                bj.x += nx * overlap;
+                bj.y += ny * overlap;
+                bj.z += nz * overlap;
+              } else if (stateJ.isSleeping && !stateI.isSleeping) {
+                bi.x -= nx * overlap;
+                bi.y -= ny * overlap;
+                bi.z -= nz * overlap;
+              } else {
+                const halfOverlap = overlap * 0.5;
+                bi.x -= nx * halfOverlap;
+                bi.y -= ny * halfOverlap;
+                bi.z -= nz * halfOverlap;
+                bj.x += nx * halfOverlap;
+                bj.y += ny * halfOverlap;
+                bj.z += nz * halfOverlap;
+              }
+            } else {
+              const halfOverlap = overlap * 0.5;
+              bi.x -= nx * halfOverlap;
+              bi.y -= ny * halfOverlap;
+              bi.z -= nz * halfOverlap;
+              bj.x += nx * halfOverlap;
+              bj.y += ny * halfOverlap;
+              bj.z += nz * halfOverlap;
+            }
+
+            if (normalVel > 0 && pass === 0) {
+              const restitution = isShuffling ? 0.88 : (isPicking ? 0.6 : 0.0);
+              const impulse = normalVel * (isRoundActive ? restitution : 0.5);
+
+              if (!isRoundActive && stateI.isSleeping && !stateJ.isSleeping) {
+                stateJ.velocity.x += nx * normalVel;
+                stateJ.velocity.y += ny * normalVel;
+                stateJ.velocity.z += nz * normalVel;
+              } else if (!isRoundActive && stateJ.isSleeping && !stateI.isSleeping) {
+                stateI.velocity.x -= nx * normalVel;
+                stateI.velocity.y -= ny * normalVel;
+                stateI.velocity.z -= nz * normalVel;
+              } else {
+                stateI.velocity.x -= nx * impulse;
+                stateI.velocity.y -= ny * impulse;
+                stateI.velocity.z -= nz * impulse;
+
+                stateJ.velocity.x += nx * impulse;
+                stateJ.velocity.y += ny * impulse;
+                stateJ.velocity.z += nz * impulse;
+              }
+            }
+          }
+        }
+      }
+
+      if (!isRoundActive) {
+        for (let i = 0; i < ballStates.length; i++) {
+          const ballState = ballStates[i];
+          if (ballState.isSleeping) {
+            continue;
+          }
+          const ball = ballState.mesh;
+          const maxAllowedDistance = sphereRadius - ballState.radius;
+          const distSq = ball.position.lengthSq();
+          if (distSq > maxAllowedDistance * maxAllowedDistance && distSq > 0.0001) {
+            const scaleBack = maxAllowedDistance / Math.sqrt(distSq);
+            ball.position.multiplyScalar(scaleBack);
+          }
+
+          const frontWallZ = frontWallBaseZ - ballState.radius;
+          const backWallZ = backWallBaseZ + ballState.radius;
+          if (ball.position.z > frontWallZ) {
+            ball.position.z = frontWallZ;
+          } else if (ball.position.z < backWallZ) {
+            ball.position.z = backWallZ;
+          }
+        }
+      }
+    }
+
+    if (!isRoundActive) {
+      for (let i = 0; i < ballStates.length; i++) {
+        const ballState = ballStates[i];
+        if (ballState.isSleeping) {
+          continue;
+        }
+        const ball = ballState.mesh;
+        const dx = ball.position.x - (ballState.startX ?? ball.position.x);
+        const dy = ball.position.y - (ballState.startY ?? ball.position.y);
+        const dz = ball.position.z - (ballState.startZ ?? ball.position.z);
+
+        ball.rotation.x += dz * 0.8;
+        ball.rotation.z -= dx * 0.8;
+
+        const movedSq = dx * dx + dy * dy + dz * dz;
+        if (movedSq < 0.00004 && ballState.velocity.lengthSq() < 12.0) {
+          ballState.sleepFrames = (ballState.sleepFrames ?? 0) + 1;
+          if (ballState.sleepFrames >= 8) {
+            ballState.isSleeping = true;
+            ballState.velocity.set(0, 0, 0);
+          }
+        } else {
+          ballState.sleepFrames = 0;
         }
       }
     }
@@ -2658,6 +2918,7 @@ export class BiomboEngineService {
 
     let targetCamPos: THREE.Vector3;
     let targetCamLook: THREE.Vector3;
+    let targetFov = this.overviewFov;
 
     if (this.activeExtractingRoot) {
       const root = this.activeExtractingRoot;
@@ -2665,18 +2926,35 @@ export class BiomboEngineService {
       const posX = root.position.x;
       const posY = root.position.y;
       const posZ = root.position.z;
+      const isSingleBiombo = !this.secondaryRig && !this.tertiaryRig && !this.quaternaryRig;
       const isDualBiombo = !!this.secondaryRig && !this.tertiaryRig && !this.quaternaryRig;
       const pivotAnchor = root.getObjectByName('sphere-rotation-pivot');
       const focusPosition = pivotAnchor
         ? pivotAnchor.getWorldPosition(new THREE.Vector3())
         : new THREE.Vector3(posX, posY, posZ);
       const sightDir = this.baseCameraPosition.clone().sub(focusPosition);
-      if (sightDir.lengthSq() < 0.0001) {
+      const baseDistanceToFocus = sightDir.length();
+      if (baseDistanceToFocus < 0.0001) {
         sightDir.set(0, 0, 1);
       } else {
-        sightDir.normalize();
+        sightDir.divideScalar(baseDistanceToFocus);
       }
-      const focusDistance = (this.cameraSequence === 'draw' ? 32 : 52) * scale;
+      const baseTanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.overviewFov * 0.5));
+      const desiredFov = this.cameraSequence === 'draw'
+        ? 34
+        : (isSingleBiombo ? 42 : 36);
+      const baseFocusDistance = (this.cameraSequence === 'draw' ? 32 : 52) * scale;
+      let focusDistance = baseFocusDistance * (baseTanHalfFov / Math.tan(THREE.MathUtils.degToRad(desiredFov * 0.5)));
+      targetFov = desiredFov;
+      if (baseDistanceToFocus > 0.01 && focusDistance > baseDistanceToFocus * 0.92) {
+        focusDistance = baseDistanceToFocus * 0.92;
+        const clampedTanHalfFov = baseTanHalfFov * (baseFocusDistance / focusDistance);
+        targetFov = THREE.MathUtils.clamp(
+          THREE.MathUtils.radToDeg(2 * Math.atan(clampedTanHalfFov)),
+          28,
+          this.overviewFov,
+        );
+      }
       targetCamPos = focusPosition.clone().addScaledVector(sightDir, focusDistance);
       targetCamLook = (this.cameraSequence === 'draw' && !isDualBiombo)
         ? new THREE.Vector3(posX, posY, posZ + 2.5 * scale)
@@ -2687,6 +2965,10 @@ export class BiomboEngineService {
     }
 
     const camSmooth = 1 - Math.exp(-deltaSeconds * 3.2);
+    if (Math.abs(this.camera.fov - targetFov) > 0.01) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, camSmooth);
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.position.lerp(targetCamPos, camSmooth);
     this.currentCameraTarget.lerp(targetCamLook, camSmooth);
     this.camera.lookAt(this.currentCameraTarget);
