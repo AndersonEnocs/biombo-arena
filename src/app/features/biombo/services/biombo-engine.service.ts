@@ -85,6 +85,9 @@ export class BiomboEngineService {
   private satinRoughnessMap?: THREE.CanvasTexture;
   private satinBumpMap?: THREE.CanvasTexture;
   private brushedMetalMap?: THREE.CanvasTexture;
+  private wallAlbedoMap?: THREE.CanvasTexture;
+  private wallRoughnessMap?: THREE.CanvasTexture;
+  private wallBumpMap?: THREE.CanvasTexture;
   private backdropRoot?: THREE.Group;
   private readonly backdropLogoSlots: Array<Array<{
     object: THREE.Object3D;
@@ -120,7 +123,8 @@ export class BiomboEngineService {
   private readonly lotteryTableTemplates = new Map<string, THREE.Object3D>();
   private readonly machineModelNormalization = new THREE.Matrix4();
   private readonly collectorDoorStates = new WeakMap<THREE.Object3D, CollectorDoorState>();
-  private collectorDoorRotationDelta = new THREE.Quaternion();
+  private collectorDoorClosedDelta = new THREE.Quaternion();
+  private collectorDoorOpenDelta = new THREE.Quaternion();
   private lastAgitationFrame = 0;
   private hasPlayedGame = false;
   private readonly shuffleDurationMs = 8000;
@@ -234,7 +238,8 @@ export class BiomboEngineService {
 
       const lotteryModel = await new GLTFLoader().loadAsync('/assets/loteria.glb');
       this.machineModelNormalization.copy(this.createMachineModelNormalization(lotteryModel.scene));
-      this.collectorDoorRotationDelta = this.createCollectorDoorRotationDelta(lotteryModel.animations);
+      const collectorTemplate = this.findModelObject(lotteryModel.scene, 'Collector');
+      this.initCollectorDoorDeltas(lotteryModel.animations, collectorTemplate);
 
       if (this.enableDetailedBackdrop) {
         try {
@@ -337,6 +342,7 @@ export class BiomboEngineService {
 
       this.machineRoot.add(this.createLotteryTable(0xf4f4f0));
       this.alignLotteryTable(this.machineRoot);
+      this.applyCollectorDoorInitialState(this.machineRoot);
 
       this.buildInternalMechanismFromGLTF(lotteryModel.scene);
 
@@ -514,6 +520,139 @@ export class BiomboEngineService {
       tex.needsUpdate = true;
       this.brushedMetalMap = tex;
     }
+
+    if (!this.wallAlbedoMap || !this.wallRoughnessMap || !this.wallBumpMap) {
+      const size = 256;
+      const makeGrid = (gridSize: number, initialSeed: number): Float32Array => {
+        const grid = new Float32Array(gridSize * gridSize);
+        let s = initialSeed >>> 0;
+        for (let i = 0; i < grid.length; i++) {
+          s = (s * 1664525 + 1013904223) >>> 0;
+          grid[i] = (s >>> 8) / 16777216;
+        }
+        return grid;
+      };
+      const sampleGrid = (grid: Float32Array, gridSize: number, u: number, v: number): number => {
+        const fx = u * gridSize;
+        const fy = v * gridSize;
+        const x0 = Math.floor(fx) % gridSize;
+        const y0 = Math.floor(fy) % gridSize;
+        const x1 = (x0 + 1) % gridSize;
+        const y1 = (y0 + 1) % gridSize;
+        const tx = fx - Math.floor(fx);
+        const ty = fy - Math.floor(fy);
+        const sx = tx * tx * (3 - 2 * tx);
+        const sy = ty * ty * (3 - 2 * ty);
+        const v00 = grid[y0 * gridSize + x0];
+        const v10 = grid[y0 * gridSize + x1];
+        const v01 = grid[y1 * gridSize + x0];
+        const v11 = grid[y1 * gridSize + x1];
+        const nx0 = v00 + (v10 - v00) * sx;
+        const nx1 = v01 + (v11 - v01) * sx;
+        return nx0 + (nx1 - nx0) * sy;
+      };
+
+      const g32 = makeGrid(32, 91827);
+      const g64 = makeGrid(64, 53647);
+
+      const albedoCanvas = document.createElement('canvas');
+      albedoCanvas.width = size;
+      albedoCanvas.height = size;
+      const albedoCtx = albedoCanvas.getContext('2d');
+
+      const roughCanvas = document.createElement('canvas');
+      roughCanvas.width = size;
+      roughCanvas.height = size;
+      const roughCtx = roughCanvas.getContext('2d');
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = size;
+      bumpCanvas.height = size;
+      const bumpCtx = bumpCanvas.getContext('2d');
+
+      if (albedoCtx && roughCtx && bumpCtx) {
+        const albedoImg = albedoCtx.createImageData(size, size);
+        const roughImg = roughCtx.createImageData(size, size);
+        const bumpImg = bumpCtx.createImageData(size, size);
+        let grainSeed = 77123;
+
+        for (let y = 0; y < size; y++) {
+          const v = y / size;
+          for (let x = 0; x < size; x++) {
+            const u = x / size;
+            grainSeed = (grainSeed * 1664525 + 1013904223) >>> 0;
+            const fine = (grainSeed >>> 8) / 16777216;
+
+            const n32 = sampleGrid(g32, 32, u, v);
+            const n64 = sampleGrid(g64, 64, u, v);
+            const fbm = n32 * 0.42 + n64 * 0.36 + fine * 0.22;
+
+            const idx = (y * size + x) * 4;
+
+            const albedoVal = Math.max(
+              224,
+              Math.min(252, Math.round(234 + (fbm - 0.5) * 18 + (fine - 0.5) * 10)),
+            );
+            albedoImg.data[idx] = albedoVal;
+            albedoImg.data[idx + 1] = albedoVal;
+            albedoImg.data[idx + 2] = Math.min(255, albedoVal + 2);
+            albedoImg.data[idx + 3] = 255;
+
+            let roughVal = 175 + fbm * 58 + (fine - 0.5) * 20;
+            if (fine > 0.91) {
+              roughVal += 18;
+            }
+            const roughByte = Math.max(162, Math.min(255, Math.round(roughVal)));
+            roughImg.data[idx] = roughByte;
+            roughImg.data[idx + 1] = roughByte;
+            roughImg.data[idx + 2] = roughByte;
+            roughImg.data[idx + 3] = 255;
+
+            const bumpVal = Math.max(
+              0,
+              Math.min(255, Math.round((n32 * 0.38 + n64 * 0.34 + fine * 0.28) * 255)),
+            );
+            bumpImg.data[idx] = bumpVal;
+            bumpImg.data[idx + 1] = bumpVal;
+            bumpImg.data[idx + 2] = bumpVal;
+            bumpImg.data[idx + 3] = 255;
+          }
+        }
+
+        albedoCtx.putImageData(albedoImg, 0, 0);
+        roughCtx.putImageData(roughImg, 0, 0);
+        bumpCtx.putImageData(bumpImg, 0, 0);
+      }
+
+      const maxAniso = this.renderer ? Math.min(16, this.renderer.capabilities.getMaxAnisotropy()) : 8;
+
+      const albedoTex = new THREE.CanvasTexture(albedoCanvas);
+      albedoTex.wrapS = THREE.RepeatWrapping;
+      albedoTex.wrapT = THREE.RepeatWrapping;
+      albedoTex.repeat.set(22, 4);
+      albedoTex.colorSpace = THREE.SRGBColorSpace;
+      albedoTex.anisotropy = maxAniso;
+      albedoTex.needsUpdate = true;
+      this.wallAlbedoMap = albedoTex;
+
+      const roughTex = new THREE.CanvasTexture(roughCanvas);
+      roughTex.wrapS = THREE.RepeatWrapping;
+      roughTex.wrapT = THREE.RepeatWrapping;
+      roughTex.repeat.set(22, 4);
+      roughTex.colorSpace = THREE.NoColorSpace;
+      roughTex.anisotropy = maxAniso;
+      roughTex.needsUpdate = true;
+      this.wallRoughnessMap = roughTex;
+
+      const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+      bumpTex.wrapS = THREE.RepeatWrapping;
+      bumpTex.wrapT = THREE.RepeatWrapping;
+      bumpTex.repeat.set(22, 4);
+      bumpTex.colorSpace = THREE.NoColorSpace;
+      bumpTex.anisotropy = maxAniso;
+      bumpTex.needsUpdate = true;
+      this.wallBumpMap = bumpTex;
+    }
   }
 
   private getEnvMap(): THREE.Texture | null {
@@ -583,13 +722,16 @@ export class BiomboEngineService {
     });
 
     const collectorMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0x111111,
-      metalness: 0.35,
-      roughness: 0.32,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.2,
+      color: 0x4e5866,
+      metalness: 0.86,
+      roughness: 0.18,
+      roughnessMap: this.brushedMetalMap ?? null,
+      bumpMap: this.brushedMetalMap ?? null,
+      bumpScale: 0.008,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.14,
       envMap,
-      envMapIntensity: 1.1,
+      envMapIntensity: 1.55,
     });
 
     const railGlassMaterial = new THREE.MeshPhysicalMaterial({
@@ -1150,17 +1292,24 @@ export class BiomboEngineService {
     const radius = 20.6;
     const height = 12.1;
     const startAngle = Math.PI;
-    const wallMaterial = new THREE.MeshStandardMaterial({
-      color: 0x383d44,
-      emissive: 0x040507,
-      emissiveIntensity: 0.08,
-      roughness: 0.84,
-      metalness: 0.06,
-      roughnessMap: this.satinRoughnessMap ?? null,
-      bumpMap: this.satinBumpMap ?? null,
-      bumpScale: 0.008,
+    const wallMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0x262b32,
+      map: this.wallAlbedoMap ?? null,
+      emissive: 0x030406,
+      emissiveIntensity: 0.06,
+      roughness: 0.29,
+      roughnessMap: this.wallRoughnessMap ?? this.satinRoughnessMap ?? null,
+      bumpMap: this.wallBumpMap ?? this.satinBumpMap ?? null,
+      bumpScale: 0.022,
+      metalness: 0.12,
+      ior: 1.58,
+      reflectivity: 1.0,
+      specularIntensity: 1.0,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.28,
+      clearcoatRoughnessMap: this.wallRoughnessMap ?? null,
       envMap: this.getEnvMap(),
-      envMapIntensity: 0.35,
+      envMapIntensity: 0.56,
       side: THREE.BackSide,
     });
     const wallMesh = new THREE.Mesh(
@@ -1173,11 +1322,11 @@ export class BiomboEngineService {
     wall.add(wallMesh);
 
     const seamMaterial = new THREE.MeshStandardMaterial({
-      color: 0x525860,
-      roughness: 0.72,
-      metalness: 0.12,
+      color: 0x4b525c,
+      roughness: 0.26,
+      metalness: 0.58,
       envMap: this.getEnvMap(),
-      envMapIntensity: 0.4,
+      envMapIntensity: 0.8,
     });
     for (let index = 1; index < 12; index++) {
       const angle = startAngle + (Math.PI * index) / 12;
@@ -1196,12 +1345,12 @@ export class BiomboEngineService {
     }
 
     const wallLighting = [
-      { color: 0x56e390, position: [-15.5, 5.2, 10.5], intensity: 170, distance: 68 },
-      { color: 0x4ea3ff, position: [-16.8, 5.8, 2.5], intensity: 190, distance: 72 },
-      { color: 0xd966d0, position: [-16.0, 5.2, -7.5], intensity: 175, distance: 68 },
-      { color: 0x62e89a, position: [-5.0, 2.5, 13.5], intensity: 85, distance: 45 },
-      { color: 0xe87ae0, position: [-5.0, 2.5, -13.5], intensity: 85, distance: 45 },
-      { color: 0xffdfb8, position: [-2.0, 10.2, 0], intensity: 110, distance: 65 },
+      { color: 0x56e390, position: [-15.5, 6.2, 10.5], intensity: 235, distance: 72 },
+      { color: 0x4ea3ff, position: [-16.8, 6.4, 2.5], intensity: 250, distance: 76 },
+      { color: 0xd966d0, position: [-16.0, 6.2, -7.5], intensity: 235, distance: 72 },
+      { color: 0x62e89a, position: [-5.0, 2.5, 13.5], intensity: 95, distance: 48 },
+      { color: 0xe87ae0, position: [-5.0, 2.5, -13.5], intensity: 95, distance: 48 },
+      { color: 0xffdfb8, position: [-2.0, 10.2, 0], intensity: 135, distance: 68 },
     ] as const;
     for (const { color, position, intensity, distance } of wallLighting) {
       const light = new THREE.PointLight(color, intensity, distance, 1.7);
@@ -1268,7 +1417,10 @@ export class BiomboEngineService {
     return clone;
   }
 
-  private createCollectorDoorRotationDelta(animations: THREE.AnimationClip[]): THREE.Quaternion {
+  private initCollectorDoorDeltas(
+    animations: THREE.AnimationClip[],
+    collectorTemplate?: THREE.Object3D,
+  ): void {
     const collectorClip = animations.find((clip) => /collectoraction/i.test(clip.name));
     const rotationTrack = collectorClip?.tracks.find((track) =>
       track.name.toLowerCase().includes('collector.quaternion'),
@@ -1278,20 +1430,20 @@ export class BiomboEngineService {
       throw new Error('No se encontró la animación de apertura del receptáculo del biombo.');
     }
 
-    const closedRotation = new THREE.Quaternion().fromArray(rotationTrack.values, 0);
-    let openRotation = closedRotation.clone();
+    const trackStart = new THREE.Quaternion().fromArray(rotationTrack.values, 0).normalize();
+    let trackPeak = trackStart.clone();
     let maximumOpenAngle = 0;
     let firstQuarterTurn: THREE.Quaternion | undefined;
 
     for (let index = 1; index < rotationTrack.times.length; index++) {
       const rotation = new THREE.Quaternion().fromArray(rotationTrack.values, index * 4).normalize();
-      const openAngle = closedRotation.angleTo(rotation);
+      const openAngle = trackStart.angleTo(rotation);
       if (!firstQuarterTurn && openAngle >= Math.PI / 2) {
         firstQuarterTurn = rotation;
       }
       if (openAngle > maximumOpenAngle) {
         maximumOpenAngle = openAngle;
-        openRotation = rotation;
+        trackPeak = rotation;
       }
     }
 
@@ -1299,17 +1451,43 @@ export class BiomboEngineService {
       throw new Error('La animación del receptáculo no contiene una apertura válida.');
     }
 
-    openRotation = firstQuarterTurn ?? openRotation;
-    return closedRotation.invert().multiply(openRotation).normalize();
+    trackPeak = firstQuarterTurn ?? trackPeak;
+    const restLocal = collectorTemplate
+      ? collectorTemplate.quaternion.clone().normalize()
+      : trackStart.clone();
+    const restInverse = restLocal.clone().invert();
+    this.collectorDoorClosedDelta = restInverse.clone().multiply(trackStart).normalize();
+    this.collectorDoorOpenDelta = restInverse.clone().multiply(trackPeak).normalize();
+  }
+
+  private applyCollectorDoorInitialState(root: THREE.Group): void {
+    const door = root.getObjectByName('Collector');
+    if (!door) {
+      return;
+    }
+
+    const baseQuaternion = door.quaternion.clone();
+    const closedRotation = baseQuaternion.clone().multiply(this.collectorDoorClosedDelta).normalize();
+    const openRotation = baseQuaternion.clone().multiply(this.collectorDoorOpenDelta).normalize();
+
+    door.quaternion.copy(closedRotation);
+    door.updateMatrixWorld(true);
+    this.collectorDoorStates.set(door, {
+      closedRotation,
+      openRotation,
+    });
   }
 
   private getCollectorDoorState(door: THREE.Object3D): CollectorDoorState {
     let state = this.collectorDoorStates.get(door);
     if (!state) {
-      const closedRotation = door.quaternion.clone();
+      const baseQuaternion = door.quaternion.clone();
+      const closedRotation = baseQuaternion.clone().multiply(this.collectorDoorClosedDelta).normalize();
+      const openRotation = baseQuaternion.clone().multiply(this.collectorDoorOpenDelta).normalize();
+      door.quaternion.copy(closedRotation);
       state = {
         closedRotation,
-        openRotation: closedRotation.clone().multiply(this.collectorDoorRotationDelta),
+        openRotation,
       };
       this.collectorDoorStates.set(door, state);
     }
@@ -2853,9 +3031,23 @@ export class BiomboEngineService {
 
       if (!anim.hasSettled) {
         if (anim.door && anim.doorClosedRotation && anim.doorOpenRotation) {
-          const openingProgress = THREE.MathUtils.smoothstep(progress, 0.04, 0.4);
-          const closingProgress = THREE.MathUtils.smoothstep(progress, 0.68, 1);
-          const doorProgress = openingProgress * (1 - closingProgress);
+          let doorProgress = 0;
+          if (progress < 0.45) {
+            const u = progress / 0.45;
+            doorProgress = u < 0.5
+              ? 4 * u * u * u
+              : 1 - Math.pow(-2 * u + 2, 3) / 2;
+          } else if (progress < 0.62) {
+            doorProgress = 1;
+          } else if (progress < 0.98) {
+            const u = (progress - 0.62) / 0.36;
+            const ease = u < 0.5
+              ? 4 * u * u * u
+              : 1 - Math.pow(-2 * u + 2, 3) / 2;
+            doorProgress = 1 - ease;
+          } else {
+            doorProgress = 0;
+          }
           anim.door.quaternion.slerpQuaternions(
             anim.doorClosedRotation,
             anim.doorOpenRotation,
@@ -2863,18 +3055,19 @@ export class BiomboEngineService {
           );
         }
 
-        const easedT = progress < 0.5
-          ? 2 * progress * progress
-          : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+        const ballProgress = THREE.MathUtils.clamp((progress - 0.14) / 0.86, 0, 1);
+        const easedT = ballProgress < 0.5
+          ? 2 * ballProgress * ballProgress
+          : 1 - Math.pow(-2 * ballProgress + 2, 2) / 2;
 
         const currentPos = anim.curve.getPointAt(easedT);
         anim.mesh.position.copy(currentPos);
 
-        if (progress < 0.65) {
-          const rollSpeed = (1 - progress * 0.4) * 0.45;
+        if (ballProgress < 0.65) {
+          const rollSpeed = (1 - ballProgress * 0.4) * 0.45;
           anim.mesh.rotation.z += rollSpeed;
           anim.mesh.rotation.y += rollSpeed * 0.12;
-          anim.mesh.rotation.x = -0.22 * progress;
+          anim.mesh.rotation.x = -0.22 * ballProgress;
         } else {
           if (anim.startRotZ === undefined || anim.targetRotZ === undefined) {
             anim.startRotZ = anim.mesh.rotation.z;
@@ -2886,7 +3079,7 @@ export class BiomboEngineService {
             anim.targetRotZ = targetZ;
           }
 
-          const blend = (progress - 0.65) / 0.35;
+          const blend = (ballProgress - 0.65) / 0.35;
           const smoothBlend = blend * blend * (3 - 2 * blend);
 
           const startZ = anim.startRotZ ?? 0;
@@ -2901,6 +3094,9 @@ export class BiomboEngineService {
 
         if (progress >= 1) {
           anim.hasSettled = true;
+          if (anim.door && anim.doorClosedRotation) {
+            anim.door.quaternion.copy(anim.doorClosedRotation);
+          }
           anim.mesh.position.copy(anim.targetSlotPos);
           anim.mesh.rotation.set(-0.15, -Math.PI / 2, anim.targetRotZ || 0);
           anim.onSettled();
@@ -3333,7 +3529,7 @@ export class BiomboEngineService {
       doorClosedRotation,
       doorOpenRotation,
       startAt: performance.now(),
-      duration: 1.85,
+      duration: 1.95,
       curve,
       targetSlotPos,
       railInclineAngleZ: -0.05,
@@ -3460,6 +3656,12 @@ export class BiomboEngineService {
     this.satinBumpMap = undefined;
     this.brushedMetalMap?.dispose();
     this.brushedMetalMap = undefined;
+    this.wallAlbedoMap?.dispose();
+    this.wallAlbedoMap = undefined;
+    this.wallRoughnessMap?.dispose();
+    this.wallRoughnessMap = undefined;
+    this.wallBumpMap?.dispose();
+    this.wallBumpMap = undefined;
     this.environmentRenderTarget?.dispose();
     this.environmentRenderTarget = undefined;
     this.environmentTexture = undefined;
